@@ -399,7 +399,7 @@ static partial class TNPlus
             gameRow.Controls.Clear();
             if (GameDir == "" && GameDirSet != "")
             {   // game_dir of the ini is not a game the tool can launch: the file that is missing and its folder, then what to do
-                string full = "game_dir refused: " + GameDirWhy[0] + ". " + GameDirWhy[1] + ". It is kept in TNPlus.ini.";
+                string full = "game_dir refused: " + GameDirWhy[0] + ". " + GameDirWhy[1] + WhyMore(GameDirWhy) + ". It is kept in TNPlus.ini.";
                 foreach (Label l in new[] { Lbl(gameRow, "GAME_DIR REFUSED: " + Middle(GameDirWhy[0], 112), 0, 0, TSmall, TAmber),
                                             Lbl(gameRow, Middle(GameDirWhy[1], 130), 0, 17, TSmall, TText) })
                 {
@@ -470,7 +470,7 @@ static partial class TNPlus
         guiKeys = Lbl(bar, "", 20, 64, TSmall, TDim);
         guiWarn.MouseEnter += delegate
         {
-            if (GameDirSet != "" && GameDir != "") guiHelp.Text = "> game_dir refused: " + GameDirWhy[0] + ". " + GameDirWhy[1] + ". It is kept in TNPlus.ini.";
+            if (GameDirSet != "" && GameDir != "") guiHelp.Text = "> game_dir refused: " + GameDirWhy[0] + ". " + GameDirWhy[1] + WhyMore(GameDirWhy) + ". It is kept in TNPlus.ini.";
         };
 
         // buttons, orange like the loadout screen's

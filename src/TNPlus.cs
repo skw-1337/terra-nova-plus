@@ -980,7 +980,7 @@ static partial class TNPlus
             if (GameDir == "" && GameDirSet != "")
             {
                 C("game_dir refused: " + GameDirWhy[0] + "\n", ConsoleColor.Yellow);
-                C("        " + GameDirWhy[1] + "\n", ConsoleColor.Yellow);
+                C("        " + GameDirWhy[1] + WhyMore(GameDirWhy) + "\n", ConsoleColor.Yellow);
                 C("        game_dir is kept in TNPlus.ini; or start the game yourself and press A\n", ConsoleColor.DarkGray);
             }
             else if (GameDir == "") C(oldGogDir != "" ? OLD_GOG + "\n" : "not found: start the game yourself and press A\n", ConsoleColor.Yellow);
@@ -996,7 +996,7 @@ static partial class TNPlus
                 if (GameDirSet != "")               // the game above was found by itself, the ini's folder is not used
                 {
                     C("        game_dir in TNPlus.ini refused: " + GameDirWhy[0] + "\n", ConsoleColor.Yellow);
-                    C("        " + GameDirWhy[1] + "\n", ConsoleColor.Yellow);
+                    C("        " + GameDirWhy[1] + WhyMore(GameDirWhy) + "\n", ConsoleColor.Yellow);
                 }
             }
             Rule('─');
@@ -1316,7 +1316,12 @@ static partial class TNPlus
     // Why a folder is not a game the tool can launch, null when it is one: [0] the file that is missing and the folder
     // it should be in, [1] what to do. Two cases are known by name: Steam's native Linux edition (its _DOSBOX holds
     // TerraNova.sh and a Linux DOSBox, none of the Windows files the tool starts) and GOG's default build.
-    const string LINUX_STEAM = "Steam's Linux edition (TerraNova.sh): in Steam, Properties > Compatibility, force Proton to get the game's Windows files";
+    // (#13: "force Proton" was not enough: Steam's box has another name and shows no Proton until it is ticked. The
+    // first line fits the window's row, 130 characters; the second goes to the help line, the console and --launch)
+    const string LINUX_STEAM = "Steam's Linux edition: Properties > Compatibility, tick \"Force the use of a specific Steam Play compatibility tool\", pick a Proton";
+    const string LINUX_STEAM_MORE = "This is done in Steam, on the game (right-click it, Properties). The Linux edition has no Windows DOSBox; with a Proton chosen, Steam downloads the game's Windows files. Then start Terra Nova Plus again";
+    // [2] of InstallProblem when there is more to say than the row holds
+    static string WhyMore(string[] why) { return why != null && why.Length > 2 ? ". " + why[2] : ""; }
     static string[] InstallProblem(string dir)
     {
         if (IsInstall(dir)) return null;
@@ -1325,7 +1330,7 @@ static partial class TNPlus
         bool exe = File.Exists(Path.Combine(db, "dosbox-staging.exe"));
         string what = !Directory.Exists(db) ? "the _DOSBOX folder is missing in " + dir
             : (exe ? "dosbox_terranova_windows.conf" : "dosbox-staging.exe") + " is missing in " + db;
-        if (!exe && File.Exists(Path.Combine(db, "TerraNova.sh"))) return new[] { what, LINUX_STEAM };
+        if (!exe && File.Exists(Path.Combine(db, "TerraNova.sh"))) return new[] { what, LINUX_STEAM, LINUX_STEAM_MORE };
         if (IsOldGog(dir)) return new[] { what, OLD_GOG };
         string up = "";
         try { up = Path.GetDirectoryName(dir.TrimEnd('\\', '/')) ?? ""; } catch { }
@@ -1454,7 +1459,7 @@ static partial class TNPlus
         if (!IsInstall(GameDir))
         {
             string[] why = GameDir != "" ? InstallProblem(GameDir) : GameDirSet != "" ? GameDirWhy : null;
-            if (why != null) Console.WriteLine("Game folder refused (game_dir in TNPlus.ini): " + why[0] + ".\r\n" + why[1] + ".");
+            if (why != null) Console.WriteLine("Game folder refused (game_dir in TNPlus.ini): " + why[0] + ".\r\n" + why[1] + WhyMore(why) + ".");
             else Console.WriteLine(oldGogDir != "" ? OLD_GOG + "." : "Game folder not found. Set game_dir in TNPlus.ini, or start the game yourself and choose A.");
             return false;
         }
