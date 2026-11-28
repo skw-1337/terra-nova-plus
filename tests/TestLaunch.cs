@@ -185,13 +185,17 @@ static partial class TNPlus
             string[] why = InstallProblem(dir);
             Eq("dosbox-staging.exe is missing in " + db, why[0], "the missing file and its folder");
             Has(why[1], "Steam's Linux edition", "named");
-            Has(why[1], "force Proton", "what to do");
+            Has(why[1], "Force the use of a specific Steam Play compatibility tool", "the box as Steam names it (#13)");
+            Has(why[1], "pick a Proton", "what to choose");
+            Ok(why[1].Length <= 130, "fits the window's row: " + why[1].Length);
+            Has(why[2], "Windows files", "why");
             GameDir = dir;
             bool r = true;
             string said = LaunchKit.Said(() => r = Launch());
             No(r, "not launched");
             Has(said, "dosbox-staging.exe is missing in " + db, "--launch says the file");
-            Has(said, "force Proton", "and what to do");
+            Has(said, "Steam Play compatibility tool", "and what to do");
+            Has(said, "start Terra Nova Plus again", "and what comes after");
         }
 
         [Test] static void Launch_InstallProblem_OldGog()
