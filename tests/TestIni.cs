@@ -18,7 +18,7 @@ static partial class TNPlus
             "display = HD", "launch = GAME", "freelook = 1", "noclip = 0", "shift_run = 0", "view_distance = FAR", "terrain_detail = SHARPER",
             "terrain_fps = 60", "widescreen = 3", "wide_hud = 1", "wide_menus = 0", "fps_counter = 1", "speed_fixes = 1", "small_views = 1",
             "update_check = 1", "stereo_fix = 0", "scaling = SHARP", "music = ROLAND", "awe32_exact = 0", "hit_fix = 1", "phys_fix = 1",
-            "thick_smoke = 0", "field_of_view = GAME", "object_distance = MAX", "edge_objects = 1",
+            "thick_smoke = 0", "sky_pictures = 1", "field_of_view = GAME", "object_distance = MAX", "edge_objects = 1",
             "sensitivity_x = 12", "sensitivity_y = 8", "invert_y = 0", "noclip_speed = 15", "cpu_cycles = 1800000",
             "speed_version = 6", "key_freelook = 21", "key_noclip = 16", "key_distance = 24", "key_stereo = 41",
             "keys_version = 4", "sound = 1", "game_dir = " };
@@ -31,7 +31,7 @@ static partial class TNPlus
                 "display = 320X400", "launch = DEMO 2", "freelook = 0", "noclip = 1", "shift_run = 1", "view_distance = NORMAL",
                 "terrain_detail = SHARP", "terrain_fps = 45", "widescreen = 1", "wide_hud = 0", "wide_menus = 1", "fps_counter = 0",
                 "speed_fixes = 0", "small_views = 0", "update_check = 0", "stereo_fix = 1", "scaling = GAME'S OWN",
-                "music = AWE32", "awe32_exact = 1", "hit_fix = 0", "phys_fix = 0", "thick_smoke = 1", "field_of_view = 110",
+                "music = AWE32", "awe32_exact = 1", "hit_fix = 0", "phys_fix = 0", "thick_smoke = 1", "sky_pictures = 0", "field_of_view = 110",
                 "object_distance = GAME", "edge_objects = 0", "wide_attach = 1", "inplace_attach = 1", "keep_dos = 1",
                 "smooth_cells = 40", "sensitivity_x = 20", "sensitivity_y = 3", "invert_y = 1", "noclip_speed = 2.5",
                 "cpu_cycles = 2200000", "speed_version = 6", "key_freelook = 3F", "key_noclip = 40", "key_distance = 26",
@@ -264,7 +264,7 @@ static partial class TNPlus
             No(OptWideHud, "wide_hud"); Ok(OptWideMenus, "wide_menus"); No(OptFpsCounter, "fps_counter"); No(OptSpeedFix, "speed_fixes");
             No(OptSmallViews, "small_views"); No(OptUpdateCheck, "update_check"); Ok(OptStereoFix, "stereo_fix");
             Eq(0, OptScaling, "scaling"); Eq(3, OptMusic, "music"); Ok(OptAweExact, "awe32_exact");
-            No(OptHitFix, "hit_fix"); No(OptPhysFix, "phys_fix"); Ok(OptThickSmoke, "thick_smoke");
+            No(OptHitFix, "hit_fix"); No(OptPhysFix, "phys_fix"); Ok(OptThickSmoke, "thick_smoke"); No(OptSkyPictures, "sky_pictures");
             Eq(3, OptFov, "field_of_view"); Eq(0, OptObjDist, "object_distance"); No(OptEdge, "edge_objects");
             Ok(OptWideAttach, "wide_attach"); Ok(OptInPlaceAttach, "inplace_attach"); Ok(OptKeepDos, "keep_dos");
             Eq(40, OptSmoothCells, "smooth_cells");

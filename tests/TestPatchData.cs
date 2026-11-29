@@ -207,6 +207,7 @@ static partial class TNPlus
                 for (int i = 1; i < FillerFix.At[g].Length; i++) w.Add(new Area("Filler", "piece " + i, FillerFix.At[g][i], FillerFix.Old[g][i].Length / 2));
                 w.Add(new Area("Sky", "in place", NativeFixes.SkyAt[g][0], NativeFixes.SkyOld[g][0].Length / 2));
                 w.Add(new Area("Drone", "in place", NativeFixes.DroneAt[g][0], NativeFixes.DroneOld[g][0].Length / 2));
+                w.Add(new Area("SkyPictures", "in place", SkyPictures.At[g][0], SkyPictures.Old[g][0].Length / 2));
                 w.Add(new Area("IR", "span entry", IrFix.SiteSpan[g], 6));
                 w.Add(new Area("IR", "affine entry", IrFix.SiteAffine[g], 6));
                 for (int e = 0; e < IrInPlace.At[g].Length; e++) w.Add(new Area("IrInPlace", "entry " + e, IrInPlace.At[g][e], IrInPlace.Size[g][e]));
@@ -334,6 +335,7 @@ static partial class TNPlus
             add("FillerFix.Old", FillerFix.Old); add("FillerFix.New", FillerFix.New);
             add("NativeFixes.SkyOld", NativeFixes.SkyOld); add("NativeFixes.SkyNew", NativeFixes.SkyNew);
             add("NativeFixes.DroneOld", NativeFixes.DroneOld); add("NativeFixes.DroneNew", NativeFixes.DroneNew);
+            add("SkyPictures.Old", SkyPictures.Old); add("SkyPictures.New", SkyPictures.New);
             add("SMOKE_OLD", SMOKE_OLD); add("SMOKE_NEW", SMOKE_NEW);
             add("IrFix stubs and entries", new string[][] { IrFix.OldSpan, IrFix.OldAffine, IrFix.NewSpan, IrFix.NewAffine, IrFix.CodeStubSpan, IrFix.CodeStubAffine });
             add("ViewFix.Old", ViewFix.Old); add("ViewFix.CodeStub", ViewFix.CodeStub); add("ViewFix.New", new string[][] { ViewFix.New });
@@ -612,10 +614,10 @@ static partial class TNPlus
         // ================================================================== the cave pieces (TryPieces tables)
         [Test] static void Data_Pieces_ShapesPerLanguage()
         {
-            string[] names = { "TurretFix", "DescramblerFix", "AshfordFix", "FillerFix", "NativeFixes.Sky", "NativeFixes.Drone", "SMOKE" };
-            uint[][][] ats = { TurretFix.At, DescramblerFix.At, AshfordFix.At, FillerFix.At, NativeFixes.SkyAt, NativeFixes.DroneAt, SMOKE_AT };
-            string[][][] olds = { TurretFix.Old, DescramblerFix.Old, AshfordFix.Old, FillerFix.Old, NativeFixes.SkyOld, NativeFixes.DroneOld, SMOKE_OLD };
-            string[][][] news = { TurretFix.New, DescramblerFix.New, AshfordFix.New, FillerFix.New, NativeFixes.SkyNew, NativeFixes.DroneNew, SMOKE_NEW };
+            string[] names = { "TurretFix", "DescramblerFix", "AshfordFix", "FillerFix", "NativeFixes.Sky", "NativeFixes.Drone", "SMOKE", "SkyPictures" };
+            uint[][][] ats = { TurretFix.At, DescramblerFix.At, AshfordFix.At, FillerFix.At, NativeFixes.SkyAt, NativeFixes.DroneAt, SMOKE_AT, SkyPictures.At };
+            string[][][] olds = { TurretFix.Old, DescramblerFix.Old, AshfordFix.Old, FillerFix.Old, NativeFixes.SkyOld, NativeFixes.DroneOld, SMOKE_OLD, SkyPictures.Old };
+            string[][][] news = { TurretFix.New, DescramblerFix.New, AshfordFix.New, FillerFix.New, NativeFixes.SkyNew, NativeFixes.DroneNew, SMOKE_NEW, SkyPictures.New };
             for (int t = 0; t < names.Length; t++)
             {
                 Eq(2, ats[t].Length, names[t] + ": two executables");
@@ -647,10 +649,10 @@ static partial class TNPlus
         // expected empty (Old = zeros), the game code as the game has it
         [Test] static void Data_Pieces_FreeAreaFirstThenHooks()
         {
-            string[] names = { "TurretFix", "DescramblerFix", "AshfordFix", "FillerFix", "NativeFixes.Sky", "NativeFixes.Drone", "SMOKE" };
-            uint[][][] ats = { TurretFix.At, DescramblerFix.At, AshfordFix.At, FillerFix.At, NativeFixes.SkyAt, NativeFixes.DroneAt, SMOKE_AT };
-            string[][][] olds = { TurretFix.Old, DescramblerFix.Old, AshfordFix.Old, FillerFix.Old, NativeFixes.SkyOld, NativeFixes.DroneOld, SMOKE_OLD };
-            int[] zones = { TurretFix.Zones, DescramblerFix.Zones, 2, 1, 0, 0, 0 };   // Ashford: code and text; Filler: the pixel loop
+            string[] names = { "TurretFix", "DescramblerFix", "AshfordFix", "FillerFix", "NativeFixes.Sky", "NativeFixes.Drone", "SMOKE", "SkyPictures" };
+            uint[][][] ats = { TurretFix.At, DescramblerFix.At, AshfordFix.At, FillerFix.At, NativeFixes.SkyAt, NativeFixes.DroneAt, SMOKE_AT, SkyPictures.At };
+            string[][][] olds = { TurretFix.Old, DescramblerFix.Old, AshfordFix.Old, FillerFix.Old, NativeFixes.SkyOld, NativeFixes.DroneOld, SMOKE_OLD, SkyPictures.Old };
+            int[] zones = { TurretFix.Zones, DescramblerFix.Zones, 2, 1, 0, 0, 0, 0 };   // Ashford: code and text; Filler: the pixel loop
             for (int t = 0; t < names.Length; t++)
                 for (int l = 0; l < 2; l++)
                     for (int i = 0; i < ats[t][l].Length; i++)
@@ -786,6 +788,7 @@ static partial class TNPlus
             Eq(-0x10, engine, "FOV_HOOK"); Eq(late, (int)PHYSFIX_AT[0] - (int)PHYSFIX_AT[1], "PHYSFIX_AT like HITFIX_AT");
             Func<uint[], int> d = a => (int)a[1] - (int)a[0];            // generated: [1] - [0] = French - English
             Eq(engine, d(new[] { NativeFixes.SkyAt[0][0], NativeFixes.SkyAt[1][0] }), "NativeFixes.SkyAt");
+            Eq(engine, d(new[] { SkyPictures.At[0][0], SkyPictures.At[1][0] }), "SkyPictures.At");
             Eq(engine, d(new[] { ViewFix.Site[0][2], ViewFix.Site[1][2] }), "ViewFix.Site routine 2");
             Eq(ui, d(new[] { TurretFix.At[0][4], TurretFix.At[1][4] }), "TurretFix hook 4");
             // (AshfordFix: its texts say it, Data_Ashford_TextsAndTheirLanguage)
@@ -1556,10 +1559,10 @@ static partial class TNPlus
         // memory that is not the game's (an empty one)
         [Test] static void Data_Run_TryPiecesAppliesEachTable()
         {
-            string[] names = { "TurretFix", "DescramblerFix", "AshfordFix", "FillerFix", "Sky", "Drone", "Smoke" };
-            uint[][][] ats = { TurretFix.At, DescramblerFix.At, AshfordFix.At, FillerFix.At, NativeFixes.SkyAt, NativeFixes.DroneAt, SMOKE_AT };
-            string[][][] olds = { TurretFix.Old, DescramblerFix.Old, AshfordFix.Old, FillerFix.Old, NativeFixes.SkyOld, NativeFixes.DroneOld, SMOKE_OLD };
-            string[][][] news = { TurretFix.New, DescramblerFix.New, AshfordFix.New, FillerFix.New, NativeFixes.SkyNew, NativeFixes.DroneNew, SMOKE_NEW };
+            string[] names = { "TurretFix", "DescramblerFix", "AshfordFix", "FillerFix", "Sky", "Drone", "Smoke", "SkyPictures" };
+            uint[][][] ats = { TurretFix.At, DescramblerFix.At, AshfordFix.At, FillerFix.At, NativeFixes.SkyAt, NativeFixes.DroneAt, SMOKE_AT, SkyPictures.At };
+            string[][][] olds = { TurretFix.Old, DescramblerFix.Old, AshfordFix.Old, FillerFix.Old, NativeFixes.SkyOld, NativeFixes.DroneOld, SMOKE_OLD, SkyPictures.Old };
+            string[][][] news = { TurretFix.New, DescramblerFix.New, AshfordFix.New, FillerFix.New, NativeFixes.SkyNew, NativeFixes.DroneNew, SMOKE_NEW, SkyPictures.New };
             using (FakeGame m = new FakeGame())
                 for (int t = 0; t < names.Length; t++)
                 {
