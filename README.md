@@ -26,12 +26,11 @@ Everything happens in memory while you play, except two files: for HD, terrain d
 
 ## 1.2
 
-**Latest: [1.2.7](https://github.com/skw-1337/terra-nova-plus/releases/tag/v1.2.7)**:
-- Alt or Ctrl+Shift held with a moved key no longer turns your suit, and holding a moved key then giving an Alt order no longer repeats "find cover".
-- A game folder TN+ can't use stays in TNPlus.ini, and TN+ says which file is missing and where it looked (with a hint for Steam's Linux edition and GOG 1.08).
-- The window fits small screens (like 1280x800), and texts no longer overlap at 150 % under Wine.
-- Leftover MSTAT files of the game are cleared before it starts (the game could hang on a black screen once all their names were used).
-- Freelook on F for new settings, Centre view without a key, KEY and MOUSE headings on the KEYBOARD tab. Two more interpreted instructions fixed for speed.
+**Latest: [1.2.8](https://github.com/skw-1337/terra-nova-plus/releases/tag/v1.2.8)**:
+- The Earth over the moon base and the moon in the night sky have their real size and shape again in HD and 16:9, as in the game's own 320x400 display (HD drew them small and narrow). `sky_pictures = 0` in TNPlus.ini keeps the old look. 1280x720 is left as it was for now.
+- The hint for Steam's Linux edition names Steam's box the way Steam does: Properties > Compatibility, tick "Force the use of a specific Steam Play compatibility tool", then pick a Proton (#13).
+
+1.2.7 fixed Alt or Ctrl+Shift with a moved key turning your suit, kept a game folder TN+ can't use in TNPlus.ini (saying which file is missing), made the window fit small screens, cleared the game's leftover MSTAT files before it starts, and put freelook on F for new settings.
 
 1.2.6 added **Run on Shift** (CONTROLS, off by default: Shift + a move key runs at about the Bound's pace, without its leap) and **Bound (hold)** on the KEYBOARD page (the game's Shift + move key leap as a command of its own).
 
