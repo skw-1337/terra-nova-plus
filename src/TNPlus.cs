@@ -3,7 +3,7 @@
 //  (DOS, 1996) running in DOSBox: Steam, GOG or standalone.
 //
 //  One small external tool, options chosen in a menu before launching the game:
-//    - mouse freelook (Y)       : mouse turns / looks up-down, reticle centred
+//    - mouse freelook (F)       : mouse turns / looks up-down, reticle centred
 //    - noclip (U)               : free flight (move keys, Space / Left Ctrl, Shift x4)
 //    - view distance (J)        : NORMAL / FAR / MAX (fog pushed back)
 //    - force 320x400            : the engine's best resolution in every mission
@@ -42,14 +42,14 @@ using System.Reflection;
 [assembly: AssemblyCompany("skw-1337")]
 [assembly: AssemblyProduct("Terra Nova Plus")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 skw-1337 - MIT License - github.com/skw-1337/terra-nova-plus")]
-[assembly: AssemblyVersion("1.2.6.0")]
-[assembly: AssemblyFileVersion("1.2.6.0")]
-[assembly: AssemblyInformationalVersion("1.2.6")]
+[assembly: AssemblyVersion("1.2.8.0")]
+[assembly: AssemblyFileVersion("1.2.8.0")]
+[assembly: AssemblyInformationalVersion("1.2.8")]
 [assembly: ComVisible(false)]
 
 static partial class TNPlus
 {
-    const string VERSION = "1.2.6";
+    const string VERSION = "1.2.8";
     const string TITLE = "Terra Nova Plus";
 
     // ------------------------------------------------------------------ options (TNPlus.ini)
@@ -65,6 +65,7 @@ static partial class TNPlus
     static bool OptHitFix = true;                   // projectile hit test fixed for high frame rates (see TryHitFix)
     static bool OptPhysFix = true;                  // physics clock fixed for high frame rates (see PHYSFIX_AT)
     static bool OptThickSmoke = false;              // smoke grenades: a thicker cloud that lasts longer (see SMOKE_AT)
+    static bool OptSkyPictures = true;              // the sky pictures (Earth, moon) at the game's own size (see TryNativeFixes)
     static int OptObjDist = 2;                      // object draw distance: 0 GAME, 1 FAR, 2 MAX (see OBJ_*)
     static readonly string[] OBJDIST_NAMES = { "GAME", "FAR", "MAX" };
     static int OptFov = 0;                          // field of view of the main 3D view: index in FOV_NAMES (see FOV_*)
@@ -81,7 +82,7 @@ static partial class TNPlus
     static int OptDetail = 2;                       // terrain detail: 0 GAME, 1 SHARP, 2 SHARPER
     static int SensX = 12, SensY = 8;               // heading / pitch units per mouse count
     static bool InvertY = false, Sound = true;
-    static int ScanFreelook = 0x15, ScanNoclip = 0x16, ScanDistance = 0x24;   // Y U J (physical keys; the game's Y, previous target, goes to K)
+    static int ScanFreelook = 0x21, ScanNoclip = 0x16, ScanDistance = 0x24;   // F U J (physical keys; the game's F, Centre view, comes without a key)
     static int ScanStereo = 0x41;                   // F7: swap the stereo of the sound effects in game
     // the in-game keys the launcher can change (click the purple key, press the new one)
     static readonly string[] KEY_WHAT = { "freelook", "noclip", "view distance", "stereo swap" };
@@ -950,8 +951,7 @@ static partial class TNPlus
 
     static bool Menu()
     {
-        List<string> installs = FindInstalls();
-        if (GameDir == "" || !IsInstall(GameDir)) GameDir = installs.Count > 0 ? installs[0] : "";
+        List<string> installs = ResolveGameDir();
         try { Console.OutputEncoding = Encoding.UTF8; } catch { }
         while (true)
         {
@@ -978,7 +978,13 @@ static partial class TNPlus
             Rule('═');
             // game line
             C("  GAME  ", ConsoleColor.DarkGray);
-            if (GameDir == "") C(oldGogDir != "" ? OLD_GOG + "\n" : "not found: start the game yourself and press A\n", ConsoleColor.Yellow);
+            if (GameDir == "" && GameDirSet != "")
+            {
+                C("game_dir refused: " + GameDirWhy[0] + "\n", ConsoleColor.Yellow);
+                C("        " + GameDirWhy[1] + WhyMore(GameDirWhy) + "\n", ConsoleColor.Yellow);
+                C("        game_dir is kept in TNPlus.ini; or start the game yourself and press A\n", ConsoleColor.DarkGray);
+            }
+            else if (GameDir == "") C(oldGogDir != "" ? OLD_GOG + "\n" : "not found: start the game yourself and press A\n", ConsoleColor.Yellow);
             else
             {
                 string kind = InstallKind(GameDir), lang = ExeLanguage(GameDir);
@@ -988,6 +994,11 @@ static partial class TNPlus
                 C("  " + Shorten(GameDir, 50), ConsoleColor.Gray);
                 if (installs.Count > 1) { C("   G ", ConsoleColor.Cyan); C("switch (" + installs.Count + ")", ConsoleColor.DarkGray); }
                 Console.WriteLine();
+                if (GameDirSet != "")               // the game above was found by itself, the ini's folder is not used
+                {
+                    C("        game_dir in TNPlus.ini refused: " + GameDirWhy[0] + "\n", ConsoleColor.Yellow);
+                    C("        " + GameDirWhy[1] + WhyMore(GameDirWhy) + "\n", ConsoleColor.Yellow);
+                }
             }
             Rule('─');
             // two columns: the settings on the left (one line each, the chosen value only), what will be
@@ -1083,7 +1094,7 @@ static partial class TNPlus
                 case '0': OptPhysFix = !OptPhysFix; break;
                 case 'S': OptThickSmoke = !OptThickSmoke; break;
                 case 'G':
-                    if (installs.Count > 0) GameDir = installs[(installs.IndexOf(GameDir) + 1) % installs.Count];
+                    if (installs.Count > 0) { GameDir = installs[(installs.IndexOf(GameDir) + 1) % installs.Count]; if (installs.Count > 1) GameDirSet = ""; }
                     break;
                 case 'A': ApplyDisplay(); SaveSettings(); Console.Clear(); return true;
                 case 'Q': SaveSettings(); return false;
@@ -1303,6 +1314,48 @@ static partial class TNPlus
             || File.Exists(Path.Combine(dir, "dosboxTerraNova.conf")));
     }
 
+    // Why a folder is not a game the tool can launch, null when it is one: [0] the file that is missing and the folder
+    // it should be in, [1] what to do. Two cases are known by name: Steam's native Linux edition (its _DOSBOX holds
+    // TerraNova.sh and a Linux DOSBox, none of the Windows files the tool starts) and GOG's default build.
+    // (#13: "force Proton" was not enough: Steam's box has another name and shows no Proton until it is ticked. The
+    // first line fits the window's row, 130 characters; the second goes to the help line, the console and --launch)
+    const string LINUX_STEAM = "Steam's Linux edition: Properties > Compatibility, tick \"Force the use of a specific Steam Play compatibility tool\", pick a Proton";
+    const string LINUX_STEAM_MORE = "This is done in Steam, on the game (right-click it, Properties). The Linux edition has no Windows DOSBox; with a Proton chosen, Steam downloads the game's Windows files. Then start Terra Nova Plus again";
+    // [2] of InstallProblem when there is more to say than the row holds
+    static string WhyMore(string[] why) { return why != null && why.Length > 2 ? ". " + why[2] : ""; }
+    static string[] InstallProblem(string dir)
+    {
+        if (IsInstall(dir)) return null;
+        if (!Directory.Exists(dir)) return new[] { "this folder does not exist: " + dir, "game_dir must be the game's folder, the one that holds TNOVA and _DOSBOX" };
+        string db = Path.Combine(dir, "_DOSBOX");
+        bool exe = File.Exists(Path.Combine(db, "dosbox-staging.exe"));
+        string what = !Directory.Exists(db) ? "the _DOSBOX folder is missing in " + dir
+            : (exe ? "dosbox_terranova_windows.conf" : "dosbox-staging.exe") + " is missing in " + db;
+        if (!exe && File.Exists(Path.Combine(db, "TerraNova.sh"))) return new[] { what, LINUX_STEAM, LINUX_STEAM_MORE };
+        if (IsOldGog(dir)) return new[] { what, OLD_GOG };
+        string up = "";
+        try { up = Path.GetDirectoryName(dir.TrimEnd('\\', '/')) ?? ""; } catch { }
+        if (IsInstall(up)) return new[] { what, "game_dir must be the folder above, the one that holds TNOVA and _DOSBOX: " + up };
+        return new[] { what, Directory.Exists(db) ? "the Windows edition has this file: check the game's files in Steam or GOG Galaxy"
+            : "game_dir must be the game's folder, the one that holds TNOVA and _DOSBOX (Steam, or GOG's Beta branch)" };
+    }
+
+    // The game folder to use: game_dir of the ini when it is a game, else the first one found (GOG, Steam). A game_dir
+    // that is refused is never forgotten: it stays in the ini (SaveSettings) with the reason shown, and is taken
+    // again as soon as it is a game (files added, Proton forced...).
+    static string GameDirSet = "";                  // the ini's game_dir while it is refused
+    static string[] GameDirWhy = null;              // InstallProblem of it
+    static List<string> ResolveGameDir()
+    {
+        if (GameDirSet != "" && IsInstall(GameDirSet)) { GameDir = GameDirSet; GameDirSet = ""; }
+        if (GameDir != "" && !IsInstall(GameDir)) GameDirSet = GameDir;
+        List<string> installs = FindInstalls();
+        if (GameDirSet != "" && IsOldGog(GameDirSet)) oldGogDir = GameDirSet;
+        if (GameDir == "" || !IsInstall(GameDir)) GameDir = installs.Count > 0 ? installs[0] : "";
+        GameDirWhy = GameDirSet != "" ? InstallProblem(GameDirSet) : null;
+        return installs;
+    }
+
     static List<string> FindInstalls()
     {
         List<string> res = new List<string>();
@@ -1406,7 +1459,9 @@ static partial class TNPlus
     {
         if (!IsInstall(GameDir))
         {
-            Console.WriteLine(oldGogDir != "" ? OLD_GOG + "." : "Game folder not found. Set game_dir in TNPlus.ini, or start the game yourself and choose A.");
+            string[] why = GameDir != "" ? InstallProblem(GameDir) : GameDirSet != "" ? GameDirWhy : null;
+            if (why != null) Console.WriteLine("Game folder refused (game_dir in TNPlus.ini): " + why[0] + ".\r\n" + why[1] + WhyMore(why) + ".");
+            else Console.WriteLine(oldGogDir != "" ? OLD_GOG + "." : "Game folder not found. Set game_dir in TNPlus.ini, or start the game yourself and choose A.");
             return false;
         }
         if (Process.GetProcessesByName("dosbox-staging").Length > 0)
@@ -1426,7 +1481,7 @@ static partial class TNPlus
         hdExeReady = false;
         // changed game keys too (the default ones as well: Previous target leaves freelook's Y): their code and
         // tables go in the free area of the prepared exe
-        if ((OptHD || OptDetail > 0 || OptFov > 0 || OptWide || GameKeys.Exists(g => g.Changed)) && !demo)
+        if ((OptHD || OptDetail > 0 || OptFov > 0 || OptWide || GameKeys.Exists(g => g.Moved)) && !demo)
         {
             string why;
             hdExeReady = PrepareExeForHd(out why);
@@ -1462,12 +1517,31 @@ static partial class TNPlus
         ProcessStartInfo psi = new ProcessStartInfo(Path.Combine(db, "dosbox-staging.exe"), args);
         psi.WorkingDirectory = db;
         psi.UseShellExecute = false;
+        PruneMstat(Path.Combine(GameDir, TARGET_DIRS[LaunchTarget]));
         launched = Process.Start(psi);
         launchedWide = OptWide;
         if (!OptWide) launchedTrue = false;
         launchedDemo = demo;
         Console.WriteLine((demo ? TARGET_NAMES[LaunchTarget] : "Game") + " started" + (OptWide ? " in widescreen 16:9." : "."));
         return true;
+    }
+
+    // The game makes a scratch file MSTATnnn.RES at each start (the first free name, octal 000 to 777) and only removes
+    // it when it is left by its own menu: when DOSBox is closed instead the file stays, and with all 512 names taken
+    // the game stays on a black screen. No save needs them. Only with no game running (a running game needs its own),
+    // and without insisting where Windows refuses (Program Files)
+    static void PruneMstat(string dir)
+    {
+        if (Process.GetProcessesByName("dosbox-staging").Length > 0) return;
+        int n = 0;
+        try
+        {
+            foreach (string f in Directory.GetFiles(dir, "MSTAT???.RES"))
+                if (Regex.IsMatch(Path.GetFileName(f), @"^MSTAT[0-7]{3}\.RES$", RegexOptions.IgnoreCase))
+                    try { File.Delete(f); n++; } catch { }
+        }
+        catch { }
+        if (n > 0) Console.WriteLine("Removed " + n + " leftover MSTAT file(s) of the game.");
     }
 
     // ------------------------------------------------------------------ main loop
@@ -1547,7 +1621,7 @@ static partial class TNPlus
                     SpanGameLeft();
                     RunGameLeft();
                     freelook = noclip = false; blocks.Clear(); frozen = false; Unclip();
-                    hitFixState = 0; physFixState = 0; smokeState = 0; skyFixState = 0; droneFixState = 0; uiFixState = 0; zoomFixState = 0; turretFixState = 0; descrFixState = 0; ashfordState = 0; fillerFixState = 0; irFixState = 0; viewFixState = 0; affineState = 0; smallState = 0; objState = 0; objWritten = null; smoothState = 0; fovState = 0;
+                    hitFixState = 0; physFixState = 0; smokeState = 0; skyFixState = 0; droneFixState = 0; skyPicState = 0; uiFixState = 0; zoomFixState = 0; turretFixState = 0; descrFixState = 0; ashfordState = 0; fillerFixState = 0; irFixState = 0; viewFixState = 0; affineState = 0; smallState = 0; objState = 0; objWritten = null; smoothState = 0; fovState = 0;
                     keysState = 0; keysActive = false;
                     hdEarly = 0; menuState = 0; menuTries = 0; fovSince = DateTime.MinValue;
                     if (hdState == 1 || launched == null) hdState = 0;   // game left (back to the GOG launcher too):
@@ -1580,7 +1654,7 @@ static partial class TNPlus
                     uiFixState = TryFix(UIFIX_AT, UIFIX_OLD, UIFIX_NEW, "End-of-mission freeze guard", "no more black screen when a mission ends");
                 if (now - lastCave > 0.5 && (!OptHD || hdState != 0) && (zoomFixState == 0 || (OptHitFix && turretFixState == 0) ||
                     (OptPhysFix && descrFixState == 0) || fillerFixState == 0 || irFixState == 0 || irFixState == 1 || viewFixState == 0 || viewFixState == 1 ||
-                    (OptSpeedFix && affineState == 0) || smallState == 0 || ashfordState == 0 || skyFixState == 0 || droneFixState == 0))
+                    (OptSpeedFix && affineState == 0) || smallState == 0 || ashfordState == 0 || skyFixState == 0 || droneFixState == 0 || (OptSkyPictures && skyPicState == 0)))
                 {
                     lastCave = now;
                     if (zoomFixState == 0) TryZoomFix();
@@ -1592,7 +1666,7 @@ static partial class TNPlus
                     if (OptSpeedFix && affineState == 0) TryAffineFix();
                     if (smallState == 0) TrySmallViews();
                     if (ashfordState == 0) TryAshfordFix();
-                    if (skyFixState == 0 || droneFixState == 0) TryNativeFixes();
+                    if (skyFixState == 0 || droneFixState == 0 || (OptSkyPictures && skyPicState == 0)) TryNativeFixes();
                 }
                 bool plain = !Down(VK_MENU) && !Down(VK_CONTROL);   // Alt / Ctrl + key: the game's (Alt+H = hold fire)
 
@@ -2077,14 +2151,54 @@ static partial class TNPlus
     // Clouds jumping while walking, drone damage reading a null energy record: two original bugs found and fixed by
     // Callemann in TNova Native, rewritten in place (tools/native_fixes.py). Mission code: only in a game TN+ started
     // in a fresh DOSBox (InPlaceSafe), where it has not run yet; attached to a running game they stay off.
-    static int skyFixState = 0, droneFixState = 0;
+    // Sky pictures (option, on by default): the Earth over the moon base and the night planet's moon kept the pixel
+    // count they have in 320x400 whatever the display, a small egg in HD; now drawn at the angular size and the
+    // proportions they have in the game's own 320x400 view (tools/sky_pictures_fix.py), same rules as the two above.
+    static int skyFixState = 0, droneFixState = 0, skyPicState = 0;
     static void TryNativeFixes()
     {
         if (!FreeAreaReady()) return;
-        if (!InPlaceSafe()) { skyFixState = droneFixState = -1; return; }
+        if (!InPlaceSafe()) { skyFixState = droneFixState = -1; if (OptSkyPictures) skyPicState = -1; return; }
+        if (OptSkyPictures && skyPicState == 0) skyPicState = TrySkyPictures();
         if (skyFixState == 0) skyFixState = TryPieces(NativeFixes.SkyAt, NativeFixes.SkyOld, NativeFixes.SkyNew, "Sky fix", "the clouds no longer jump while walking");
         if (droneFixState == 0) droneFixState = TryPieces(NativeFixes.DroneAt, NativeFixes.DroneOld, NativeFixes.DroneNew, "Drone damage fix", "no more null record read when a drone is hit");
     }
+
+    // The game sizes a sky picture in the pixels of its own 320x400 display (51 x 82 for a 51 x 41 picture, see
+    // tools/sky_pictures_fix.py), whatever TN+ shows. Factors that give it back the angles it covers there, across and
+    // down: down, the rows per unit of tangent of the 3D compared with 320x400 (v: the field of view's zoom factor k,
+    // the stretched 16:9 camera's x4/3, 1280x720's 1.5 x the lines); across, the same angle in pixels of this display,
+    // whose pixel is a times as tall as it is wide (320x400 on 4:3: 0.6).
+    static void SkyPicturesFactors(bool hd, bool hd720, bool trueWide, bool stretched, double k, out double rx, out double ry)
+    {
+        double v = k * (trueWide && hd720 ? 1.5 : 1) * (stretched ? 4.0 / 3 : 1);
+        int w = hd ? (trueWide ? (hd720 ? 1280 : 848) : 640) : 320, h = hd && trueWide && hd720 ? 600 : 400;
+        double a = w / (h * (trueWide || stretched ? 16.0 / 9 : 4.0 / 3));
+        rx = v * a / 0.6; ry = v;
+    }
+
+    // after the HD injection and the field of view / 16:9 set-up (what they really did in this game decides the
+    // factors); in the game's own 320x400 at its own field of view there is nothing to change and the code stays as is
+    static int TrySkyPictures()
+    {
+        if (OptHD && hdState == 0) return 0;
+        if ((OptFov > 0 || WideActive() || TrueWideActive()) && fovState == 0) return 0;
+        bool fov = fovState == 1, trueWide = false;
+        if (fov)
+            for (int l = 0; l < 2; l++) { byte[] hk = Read(FOV_HOOK[l], 7); if (hk != null && Same(hk, TRUE_A_NEW[l])) trueWide = true; }
+        double k = fov ? ReadInt(FOV_CAVE) / 65536.0 : 1, rx, ry;
+        if (k <= 0) k = 1;
+        bool hd = hdState == 1;
+        if (hd && trueWide && OptHd720) return 1;   // 1280x720 not checked in a game yet (its 1.5 x the lines): left as it was
+        SkyPicturesFactors(hd, OptHd720, trueWide && hd, fov && wideHooks, k, out rx, out ry);
+        if (Math.Abs(rx - 1) < 0.002 && Math.Abs(ry - 1) < 0.002) return 1;
+        string sx = Le((uint)Math.Round(rx * 65536)), sy = Le((uint)Math.Round(ry * 65536));
+        string[][] nw = new string[SkyPictures.New.Length][];
+        for (int l = 0; l < nw.Length; l++)
+            nw[l] = new[] { SkyPictures.New[l][0].Replace(Le(SkyPictures.RX), sx).Replace(Le(SkyPictures.RY), sy) };
+        return TryPieces(SkyPictures.At, SkyPictures.Old, nw, "Sky pictures fix", "the Earth and the moon at their 320x400 shape and size");
+    }
+    static string Le(uint v) { return BitConverter.ToString(BitConverter.GetBytes(v)).Replace("-", ""); }
 
     static void TryAshfordFix()
     {
@@ -2380,12 +2494,13 @@ static partial class TNPlus
         foreach (string piece in ViewFix.Pieces[L])
         {
             byte[] part;
-            if (piece[0] == 'C')
+            if (piece[0] == 'C' || piece[0] == 'V')             // V: the game's routine, verified (hashed) but not copied
             {
                 string[] f = piece.Split(':');
                 part = Read(Convert.ToUInt32(f[1], 16), Convert.ToInt32(f[2], 16));
                 if (part == null) return;
                 copied.Write(part, 0, part.Length);
+                if (piece[0] == 'V') continue;
             }
             else part = Hex(piece.Substring(2));
             block.Write(part, 0, part.Length);
@@ -3055,6 +3170,7 @@ static partial class TNPlus
         if (!File.Exists(IniPath)) { ResolveToolClashes(); SaveSettings(); return; }
         bool haveDisplay = false, oldForce = false, oldHd = false, oldDisplay = false;
         int speedVer = 0, keysVer = 0;
+        bool sawKeys = false, sawFreelook = false, sawCentre = false;      // (see the keys' version 4, below)
         foreach (string line in File.ReadAllLines(IniPath))
         {
             string l = line.Trim();
@@ -3063,6 +3179,9 @@ static partial class TNPlus
             string v = l.Substring(l.IndexOf('=') + 1).Trim();
             try
             {
+                if (k.StartsWith("key_") || k.StartsWith("keys_")) sawKeys = true;
+                if (k == "key_freelook") sawFreelook = true;
+                if (k == "key_game_centre") sawCentre = true;
                 if (k.StartsWith("key_game_")) { ParseGameKey(k.Substring(9), v); continue; }
                 if (k.StartsWith("mouse_")) { ParseMouse(k.Substring(6), v); continue; }
                 switch (k)
@@ -3083,6 +3202,7 @@ static partial class TNPlus
                     case "hit_fix": OptHitFix = v != "0"; break;
                     case "phys_fix": OptPhysFix = v != "0"; break;
                     case "thick_smoke": OptThickSmoke = v != "0"; break;
+                    case "sky_pictures": OptSkyPictures = v != "0"; break;
                     case "smooth_cells": int.TryParse(v, out OptSmoothCells); break;
                     case "terrain_fps": OptTerrainFps = int.Parse(v); break;
                     case "hd_720": if (v == "1" && OptWideTrue) OptHd720 = true; break;   // first test builds
@@ -3126,6 +3246,15 @@ static partial class TNPlus
         // freelook was on H in beta 5 (Y before): back on Y, the game's previous target moves to K.
         if (keysVer < 3 && ScanFreelook == 0x23) ScanFreelook = 0x15;
         if (keysVer < 3 && ScanDistance == 0x17) ScanDistance = 0x24;   // view distance was on I (the game's infrared) in v1.0
+        // Version 4 of the keys: freelook comes on F, and the game's Centre view (its F) without a key. An ini with
+        // keys from before keeps what it had: freelook on Y unless it says otherwise, Centre view on F (and the
+        // game's previous target off Y, as ResolveToolClashes does). Nobody's keys change by themselves.
+        if (sawKeys && keysVer < 4)
+        {
+            if (!sawFreelook) ScanFreelook = 0x15;
+            GameKey centre = FindGameKey("centre");
+            if (!sawCentre && centre != null) { centre.Sc = centre.OwnSc; centre.Mod = centre.OwnMod; }
+        }
         ResolveToolClashes();
         ApplyDisplay();
     }
@@ -3161,6 +3290,7 @@ static partial class TNPlus
                 "; 1 = projectiles hit at any frame rate (the game misses moving targets above ~30 fps: multipulsar, drones)\r\nhit_fix = " + (OptHitFix ? 1 : 0) + "\r\n" +
                 "; 1 = physics (walking, jumps, falls), the soldiers' idle gestures and the descrambler text at the same speed whatever the frame rate\r\nphys_fix = " + (OptPhysFix ? 1 : 0) + "\r\n" +
                 "; 1 = smoke grenades make a thicker cloud that lasts about twice as long\r\nthick_smoke = " + (OptThickSmoke ? 1 : 0) + "\r\n" +
+                "; 1 = the Earth and the moon in the sky at the size and shape they have in the game's own 320x400 display (HD drew them small and narrow)\r\nsky_pictures = " + (OptSkyPictures ? 1 : 0) + "\r\n" +
                 "; GAME, 90, 100 or 110: horizontal field of view of the 3D view in degrees (the game: 84.5)\r\nfield_of_view = " + FOV_NAMES[OptFov] + "\r\n" +
                 "; GAME, FAR or MAX: how far bushes, trees, units and buildings are drawn\r\nobject_distance = " + OBJDIST_NAMES[OptObjDist] + "\r\n" +
                 "; 1 = terrain and objects up to the screen edges with a wider field of view or true 16:9 (beta)\r\nedge_objects = " + (OptEdge ? 1 : 0) + "\r\n" +
@@ -3173,18 +3303,18 @@ static partial class TNPlus
                 "; noclip speed in game units per second\r\nnoclip_speed = " + NoclipSpeed.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\r\n" +
                 "; DOSBox CPU cycles imposed at launch (the editions ship 115000, too slow for HD), 0 = leave the game's own setting.\r\n" +
                 "; raise it if the game feels slow, DOSBox lowers it for a moment when your PC cannot keep up\r\ncpu_cycles = " + CpuCycles + "\r\nspeed_version = 6\r\n" +
-                "; keys as PHYSICAL key scancodes (hex): 15 = Y, 16 = U, 24 = J (QWERTY/AZERTY),\r\n" +
+                "; keys as PHYSICAL key scancodes (hex): 21 = F, 15 = Y, 16 = U, 24 = J (QWERTY/AZERTY),\r\n" +
                 "; 29 = key left of 1, 3B..44 = F1..F10 (40 = F6, 41 = F7), 57 = F11, 58 = F12\r\n" +
                 "key_freelook = " + ScanFreelook.ToString("X2") + "\r\nkey_noclip = " + ScanNoclip.ToString("X2") + "\r\n" +
                 "key_distance = " + ScanDistance.ToString("X2") + "\r\n" +
-                "key_stereo = " + ScanStereo.ToString("X2") + "\r\nkeys_version = 3\r\n" +
+                "key_stereo = " + ScanStereo.ToString("X2") + "\r\nkeys_version = 4\r\n" +
                 (ChosenLayout >= 0 ? "keys_layout = " + LAYOUT_NAMES[ChosenLayout] + "\r\n" : "") +
                 "; the game's commands changed in the KEYBOARD tab (missions only): [SHIFT+|CTRL+|ALT+]scancode\r\n" +
                 GameKeysIni() +
                 "; mouse binds (middle button, side buttons, wheel), a second bind: MID, M4, M5, WHEELUP, WHEELDOWN\r\n" +
                 MouseIni() +
                 "; 0 = no beeps\r\nsound = " + (Sound ? 1 : 0) + "\r\n" +
-                "; game folder (empty = auto-detect GOG / Steam)\r\ngame_dir = " + GameDir + "\r\n");
+                "; game folder (empty = auto-detect GOG / Steam)\r\ngame_dir = " + (GameDirSet != "" ? GameDirSet : GameDir) + "\r\n");
         }
         catch { }
     }

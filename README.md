@@ -19,7 +19,7 @@ One small external tool. Pick your options in its window, click Launch, and the 
 
 | Option | Key in game | What it does |
 |---|---|---|
-| **Mouse freelook** | `Y` | Mouse left/right turns your PBA, up/down looks up/down, the aiming reticle stays centred: you fire where you look. Smooth (~500 updates per second), no screen shake, no reticle trails on the cockpit. |
+| **Mouse freelook** | `F` | Mouse left/right turns your PBA, up/down looks up/down, the aiming reticle stays centred: you fire where you look. Smooth (~500 updates per second), no screen shake, no reticle trails on the cockpit. |
 | **Noclip** | `U` | Free flight: your usual move keys, `Space` / `Left Ctrl` up/down, `Left Shift` ×4 speed. Great to explore the maps and look at the scenery. |
 | **View distance** | `J` | `NORMAL` / `FAR`: the fog is pushed back, the horizon opens up. |
 | **Display** | — | `ORIGINAL`, `320x400` (the engine's best resolution, applied in every mission: the game normally only keeps it in save files), or HD: `640x400` (the 3D drawn at twice the width), `848x480` or `1280x720` (true 16:9). |
@@ -37,9 +37,13 @@ Everything happens in memory while you play, except two files: for HD, terrain d
 
 ## 1.2
 
-**Latest: [1.2.6](https://github.com/skw-1337/terra-nova-plus/releases/tag/v1.2.6)**:
-- **Run on Shift** (CONTROLS, off by default): Shift + a move key runs at about the Bound's pace, without its leap every four strides.
-- **Bound (hold)** on the KEYBOARD page: the game's Shift + move key leap is a command of its own and can go on another key.
+**Latest: [1.2.8](https://github.com/skw-1337/terra-nova-plus/releases/tag/v1.2.8)**:
+- The Earth over the moon base and the moon in the night sky have their real size and shape again in HD and 16:9, as in the game's own 320x400 display (HD drew them small and narrow). `sky_pictures = 0` in TNPlus.ini keeps the old look. 1280x720 is left as it was for now.
+- The hint for Steam's Linux edition names Steam's box the way Steam does: Properties > Compatibility, tick "Force the use of a specific Steam Play compatibility tool", then pick a Proton (#13).
+
+1.2.7 fixed Alt or Ctrl+Shift with a moved key turning your suit, kept a game folder TN+ can't use in TNPlus.ini (saying which file is missing), made the window fit small screens, cleared the game's leftover MSTAT files before it starts, and put freelook on F for new settings.
+
+1.2.6 added **Run on Shift** (CONTROLS, off by default: Shift + a move key runs at about the Bound's pace, without its leap) and **Bound (hold)** on the KEYBOARD page (the game's Shift + move key leap as a command of its own).
 
 1.2.5: in true 16:9 the menus, briefings and their videos keep their 4:3 proportions (`wide_menus = 1` stretches them again), the AWE32 music fills what the game's bank doesn't have from the card's own sounds, and the field of view no longer comes up "unavailable" at start.
 
@@ -56,7 +60,7 @@ The 1.2 launcher, with the BEST preset (the default):
 ![Terra Nova Plus launcher](docs/launcher_v12.png)
 
 - **HD 1280x720**: the 3D is drawn 1280 pixels wide and 1.5 times taller, in true 16:9. It's the new BEST preset and the default for a new install. A small frame counter sits top right (`fps_counter = 0` hides it).
-- **Much faster in DOSBox**: a lot of the game's 3D code rewrote itself while running, which DOSBox handles badly. Those spots are fixed, same picture (most of them in 1280x720 only): on Panama I get about 75 to 100 fps in 1280x720. The default CPU speed is now 1800000. If your PC can't keep up, try HD 848x480 or a lower CPU speed.
+- **Much faster in DOSBox**: a lot of the game's 3D code rewrote itself while running, which DOSBox handles badly. Those spots are fixed, same picture (most of them in 1280x720 only). The default CPU speed is now 1800000. If your PC can't keep up, try HD 848x480 or a lower CPU speed.
 - **No more stair steps on far slopes** (1280x720): the distant ground was shaded in blocks along the terrain grid. It's shaded smoothly now.
 
 ![Far terrain, 1.1.0 and 1.2](docs/v12_terrain.png)
@@ -78,7 +82,7 @@ Everything from the five betas, plus the fixes below.
 This is a big one. I rewrote the launcher and added a bunch of things people asked for on TTLG, thanks to [![zjorz](https://img.shields.io/badge/zjorz-ff8c00?style=flat-square)](https://www.ttlg.com/forums/member.php?u=77813). Tell me what breaks.
 
 ### Since beta 5
-- **Infrared view**: as smooth as the normal view (it dropped to about 35 fps when turning fast).
+- **Infrared view**: as smooth as the normal view (it slowed down a lot when turning fast).
 - **Shots no longer go through turrets** (particle beam in mission 26, sometimes the multipulsar).
 - **The zoom stays** after the Options screen.
 - **Mission 26**: the descrambler text scrolls at the original pace, readable again, and in true 16:9 the pirate cockpit no longer lets bits of the 3D through its frame.
@@ -107,7 +111,7 @@ The turret, descrambler and infrared fixes come from Callemann's [TNova Native](
 ### Keyboard (beta 5)
 - The **KEYBOARD** tab lists every command of the game's key card (movement, view, weapons, squad orders, map, drone, system) and the tool's own keys. Click a key, then press the new one, alone or with Alt, Ctrl or Shift: any command can take any key or combination, squad orders without Alt included. A key already used by another command swaps with it. **RESET ALL KEYS** brings back the defaults.
 - Keys are shown as printed on the keyboard of the LAYOUT preset you picked (GAME: your Windows keyboard). Shift + move keys (bound) and Ctrl + move or view keys (drone) follow your move and view keys. **Bound (hold)** is that Shift: put it on another key and that key holds Shift for the game; press Shift for it to put it back. Hold one or the other, not both: letting go of the real Shift ends the bound for the game.
-- **LAYOUT** presets: GAME (the game's own keys, previous target on K since Y is freelook), QWERTY (also UK, Spanish, Italian, Nordic...), AZERTY, QWERTZ, DVORAK and COLEMAK. The keyboard presets move on W A S D as in today's games, Z Q S D on AZERTY (the game reads key positions): S moves back and X stops, Q / A and D sidestep (strafe) and Z / C turn (W / C on AZERTY): the game has S stop, X back, A / D turn and Z / C sidestep, and the mouse turns with freelook. Look and number keys keep their place; the letter shortcuts follow the letters printed on your keyboard (M map to HUD, P pause, G full-screen, T target, the Alt + letter squad orders...). A letter that lands on a key already used keeps the game's place: on AZERTY, M and the Alt+A / Alt+M orders move; on QWERTZ only the moves change.
+- **LAYOUT** presets: GAME (the game's own keys; Centre view comes without a key since F is freelook), QWERTY (also UK, Spanish, Italian, Nordic...), AZERTY, QWERTZ, DVORAK and COLEMAK. The keyboard presets move on W A S D as in today's games, Z Q S D on AZERTY (the game reads key positions): S moves back and X stops, Q / A and D sidestep (strafe) and Z / C turn (W / C on AZERTY): the game has S stop, X back, A / D turn and Z / C sidestep, and the mouse turns with freelook. Look and number keys keep their place; the letter shortcuts follow the letters printed on your keyboard (M map to HUD, P pause, G full-screen, T target, the Alt + letter squad orders...). A letter that lands on a key already used keeps the game's place: on AZERTY, M and the Alt+A / Alt+M orders move; on QWERTZ only the moves change.
 - Only during missions: menus and the names you type keep the keyboard as it is. Options (`O`) and Abort mission (`Ctrl+Esc`) stay where they are, and the extended keys (arrows, Page Up...) can't be picked as new keys.
 - Noclip moves on your Forward / Stop / Turn keys.
 - If your DOSBox already remaps the keyboard (a key map set with `mapperfile`), the two remaps would stack and the keys end up elsewhere. When TN+ starts the game, DOSBox gets a copy of your map with the keyboard keys back in place (gamepad bindings kept). If you start the game yourself, TN+ warns you: pick the GAME layout then.
@@ -158,7 +162,7 @@ Stereo fix and demos need the tool to start DOSBox (Launch). With **Attach**, ad
 - **End-of-mission freeze guard** (beta 4, always on). The game frees the cockpit's click zones when a mission ends but keeps testing the mouse against them for a moment, and could get stuck there forever on a black screen. The routine that walks those zones now gives up after 255 steps, and freelook stops writing the cursor as soon as the game stops running frames.
 - **Zoom fix** (1.1, always on). Back from the Options screen the view came back unzoomed while the game kept its zoom level, so the next zoom step jumped. The view is now set up at the current level.
 - **Infrared speed fix** (1.1). In infrared the game writes texture steps into the code of its terrain routines many times a frame, and DOSBox has to translate that code again each time: turning fast in IR dropped to about 35 fps, uneven. Those two routines now read the values as data (Callemann's fix for [TNova Native](https://github.com/Murplugg/Terra-Nova-SFC-improved), ported here): IR runs as fast as the normal view. When TN+ starts DOSBox the fix goes into the game's own routines (otherwise, in HD, into copies rebuilt from your own game files at run time): nothing of the game is shipped.
-- **Normal view speed fix** (with HD). Same trouble in the normal view: the two routines the game runs for every polygon edge rewrite their own code at each call. They read those values as data now, rebuilt the same way: on Panama with SHARPER, 43 -> 47 fps at the locks, 40 -> 46 when turning there.
+- **Normal view speed fix** (with HD). Same trouble in the normal view: the two routines the game runs for every polygon edge rewrite their own code at each call. TN+ runs its own versions of them instead, placed the same way.
 - **Polygon speed fix** (prepared exe). The routine that fills textured polygons (models, buildings) rewrites an instruction of its pixel loop line after line, and DOSBox ends up running that instruction through its slow interpreter at every pixel. Same for a rounding in the edge set-up. Both are fixed code now: about 5 % more fps where models fill the screen.
 - **Smoother walking** (beta 4, part of the physics fix). The physics skipped any frame shorter than 10 ms; above ~80 fps DOSBox gives 8 ms frames, so one frame in six had no movement and walking stuttered. Every frame is simulated now.
 - **Object distance** (beta 4, GAME / FAR / MAX, MAX by default). Bushes, trees and rocks were only drawn within 20 terrain cells whatever the detail setting, and units and buildings within a range per type (20 cells for PBAs). FAR draws scenery up to 30 cells and doubles the ranges, MAX goes to 40 cells and triples them (120 cells at most). The engine's fixed-size object list and the limits of its entity walk are raised first so the extra objects fit. The game has no model LOD to improve: objects are always drawn with the same model.
@@ -177,7 +181,7 @@ Stereo fix and demos need the tool to start DOSBox (Launch). With **Attach**, ad
    Pick a preset or set things one by one, then click **Launch**. Your choices are saved in `TNPlus.ini`.
 3. The window closes and a small console stays minimized in the taskbar. Play! When the game closes, the window comes back.
 
-The game folder is detected automatically (**GOG** registry and **Steam** libraries). If you have both, **Switch** goes from one to the other. For any other install, start the game yourself and click **Attach**: freelook, noclip, view distance, 320x400, object distance and the hit and physics fixes work. HD, 16:9, field of view, terrain detail, the KEYBOARD tab, CPU speed, scaling, stereo fix and music need the tool to start DOSBox. If your GOG or Steam folder isn't found, set `game_dir` in `TNPlus.ini`.
+The game folder is detected automatically (**GOG** registry and **Steam** libraries). If you have both, **Switch** goes from one to the other. For any other install, start the game yourself and click **Attach**: freelook, noclip, view distance, 320x400, object distance and the hit and physics fixes work. HD, 16:9, field of view, terrain detail, the KEYBOARD tab, CPU speed, scaling, stereo fix and music need the tool to start DOSBox. If your GOG or Steam folder isn't found, set `game_dir` in `TNPlus.ini`. A `game_dir` the launcher can't use stays in the file, and the launcher says which file is missing and where (Steam's Linux edition has no Windows DOSBox: force Proton in the game's Steam properties).
 
 **GOG:** Galaxy installs its old **1.08** build by default (DOSBox 0.74, the game in a `TN` folder). The tool needs the newer build, the same one Steam has, which GOG offers as a beta: in GOG Galaxy, open the game's settings (the gear next to **Play**) > **Manage installation** > **Configure...** > **Beta channels**, pick **Beta** and let it update. Saves from the old build are in `cloud_saves\TN`: copy the `SAVE*.RES` files into `TNOVA` afterwards.
 
@@ -294,10 +298,10 @@ This is an experiment. Tell me what you get, good or bad: [issues](https://githu
 
 ## Tips
 
-- **Freelook** switches off by itself in the options screen (`O`), with `Esc` and when the mission ends; press `Y` again when you are back. Switch it off to click the cockpit buttons with the mouse.
+- **Freelook** switches off by itself in the options screen (`O`), with `Esc` and when the mission ends; press `F` again when you are back. Switch it off to click the cockpit buttons with the mouse.
 - **Noclip**: land before switching it off — switching it off in mid-air means a free fall.
 - **Widescreen STRETCHED** is anamorphic: the engine draws 320 pixels across, so the cockpit and the menus are stretched a little; the 3D keeps correct proportions. **TRUE** needs HD and the game started from the launcher. The cockpit and HUD are stretched like in STRETCHED (`wide_hud = 0` keeps them at their own proportions in the middle, with black above and below the 3D on the sides), the menus and briefings keep their proportions with black on the sides (`wide_menus = 1` stretches them), and the mouse is captured when you click in the window (DOSBox releases it with its usual key).
-- Keys are **physical key positions**: `Y`, `U`, `J` are the same keys on QWERTY and AZERTY. To change one, click its purple key in the launcher and press the new key (`Esc` cancels), or edit `TNPlus.ini`. Freelook is on `Y`, so the game's own `Y` (previous target) moves to `K`. An ini still on the old keys is moved once.
+- Keys are **physical key positions**: `F`, `U`, `J` are the same keys on QWERTY and AZERTY. To change one, click its purple key in the launcher and press the new key (`Esc` cancels), or edit `TNPlus.ini`. Freelook is on `F`, so the game's own `F` (Centre view) comes without a key: give it one in the KEYBOARD tab if you use it. Settings made before keep their keys (freelook on `Y`, previous target on `K`).
 
 ## Settings (`TNPlus.ini`)
 
@@ -328,6 +332,7 @@ This is an experiment. Tell me what you get, good or bad: [issues](https://githu
 | `hit_fix` | `1` | `0` = leave the game's projectile hit test as it is (misses above ~30 fps) |
 | `phys_fix` | `1` | `0` = leave the game's physics clock as it is (walks faster above ~30 fps, idle gestures and descrambler text too fast) |
 | `thick_smoke` | `0` | `1` = smoke grenades make a thicker cloud that lasts about twice as long |
+| `sky_pictures` | `1` | `0` = the Earth and the moon in the sky as before (HD drew them small and narrow); `1` = at the size and shape they have in the game's own 320x400 display. 1280x720 is left as it was |
 | `field_of_view` | `GAME` | `GAME`, `90`, `100` or `110`: horizontal field of view in degrees (GAME = 84.5, or 100.9 in 16:9) |
 | `object_distance` | `MAX` | `GAME`, `FAR` or `MAX`: how far scenery, units and buildings are drawn |
 | `cpu_cycles` | `1800000` | DOSBox CPU cycles set at launch, `0` = keep the edition's own setting |

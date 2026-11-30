@@ -496,6 +496,51 @@ static partial class TNPlus
             }
         }
 
+        [Test] static void Patch_SkyPictures_FirstGameStartEnglishAndSwitch()
+        {
+            using (FakeGame g = new FakeGame())
+            {
+                PatchPool(g, false);
+                OptInPlaceAttach = true; pidGames[gamePid] = 1;
+                OptHD = true; hdState = 1;                                    // HD 640x400 on 4:3: twice as wide, as tall
+                g.Put(SkyPictures.At[0][0], SkyPictures.Old[0][0]);           // English then French: the English site
+                string said = PatchSaid(TryNativeFixes);
+                Eq(1, skyPicState, "sky pictures fix");
+                string want = SkyPictures.New[0][0].Replace("78563412", "00000200").Replace("89674523", "00000100");
+                Ok(PatchIs(g, SkyPictures.At[0][0], want), "doubling and factors written, x2 across, x1 down");
+                Has(said, "Sky pictures fix ON", "said");
+            }
+            using (FakeGame g = new FakeGame())
+            {
+                PatchPool(g, false);
+                OptInPlaceAttach = true; pidGames[gamePid] = 1; OptSkyPictures = false; OptHD = true; hdState = 1; skyPicState = 0;
+                g.Put(SkyPictures.At[1][0], SkyPictures.Old[1][0]);
+                TryNativeFixes();
+                Eq(0, skyPicState, "sky_pictures = 0: not tried");
+                Ok(PatchIs(g, SkyPictures.At[1][0], SkyPictures.Old[1][0]), "left as the game has it");
+            }
+        }
+
+        // the factors of every display against the picture's shape and size in the game's 320x400 on 4:3 (a 51 x 41
+        // picture: 51 x 82 pixels whose pixel is 0.6 as tall as wide), the field of view's zoom factor on both
+        [Test] static void Patch_SkyPictures_FactorsPerDisplay()
+        {
+            double rx, ry;
+            Action<bool, bool, bool, bool, double, double, double, string> f = (hd, h720, tw, st, k, ex, ey, what) =>
+            {
+                SkyPicturesFactors(hd, h720, tw, st, k, out rx, out ry);
+                Ok(Math.Abs(rx - ex) < 0.0005, what + ": across " + rx + ", want " + ex);
+                Ok(Math.Abs(ry - ey) < 0.0005, what + ": down " + ry + ", want " + ey);
+            };
+            f(false, false, false, false, 1, 1, 1, "320x400");
+            f(true, false, false, false, 1, 2, 1, "HD 640x400");
+            f(true, false, true, false, 1, 848 / (400 * 16.0 / 9) / 0.6, 1, "HD 848x480 true 16:9");
+            f(true, true, true, false, 1, 3, 1.5, "HD 1280x720 true 16:9 (1280x600 shown 1:1.2, 1.5 x the lines)");
+            f(true, false, false, true, 0.75, 1.5, 1, "HD 640x400 stretched 16:9 (zoom x0.75, camera x4/3)");
+            f(false, false, false, true, 0.75, 0.75, 1, "320x400 stretched 16:9");
+            f(true, false, false, false, 0.8, 1.6, 0.8, "HD 640x400, wider field of view (zoom x0.8)");
+        }
+
         [Test] static void Patch_Smoke_ThickerCloudRecord()
         {
             using (FakeGame g = new FakeGame())
@@ -1831,10 +1876,10 @@ static partial class TNPlus
                 Eq(p.Old.Length, p.OldEn.Length, "object distance 0x" + p.Fr.ToString("X") + ": French / English");
                 Eq(p.Old.Length / 2, p.New != "" ? p.New.Length / 2 : 6, "object distance 0x" + p.Fr.ToString("X") + ": old / new");
             }
-            string[] names = { "turret", "descrambler", "filler", "ashford", "sky", "drone", "smoke" };
-            uint[][][] ats = { TurretFix.At, DescramblerFix.At, FillerFix.At, AshfordFix.At, NativeFixes.SkyAt, NativeFixes.DroneAt, SMOKE_AT };
-            string[][][] olds = { TurretFix.Old, DescramblerFix.Old, FillerFix.Old, AshfordFix.Old, NativeFixes.SkyOld, NativeFixes.DroneOld, SMOKE_OLD };
-            string[][][] news = { TurretFix.New, DescramblerFix.New, FillerFix.New, AshfordFix.New, NativeFixes.SkyNew, NativeFixes.DroneNew, SMOKE_NEW };
+            string[] names = { "turret", "descrambler", "filler", "ashford", "sky", "drone", "smoke", "sky pictures" };
+            uint[][][] ats = { TurretFix.At, DescramblerFix.At, FillerFix.At, AshfordFix.At, NativeFixes.SkyAt, NativeFixes.DroneAt, SMOKE_AT, SkyPictures.At };
+            string[][][] olds = { TurretFix.Old, DescramblerFix.Old, FillerFix.Old, AshfordFix.Old, NativeFixes.SkyOld, NativeFixes.DroneOld, SMOKE_OLD, SkyPictures.Old };
+            string[][][] news = { TurretFix.New, DescramblerFix.New, FillerFix.New, AshfordFix.New, NativeFixes.SkyNew, NativeFixes.DroneNew, SMOKE_NEW, SkyPictures.New };
             for (int t = 0; t < names.Length; t++)
             {
                 Eq(2, ats[t].Length, names[t] + ": two exe");
@@ -1966,7 +2011,7 @@ static partial class TNPlus
                 for (int l = 0; l < rebuilt[t].Length; l++)
                 {
                     int n = 0;
-                    foreach (string p in rebuilt[t][l]) n += p[0] == 'C' ? Convert.ToInt32(p.Split(':')[2], 16) : (p.Length - 2) / 2;
+                    foreach (string p in rebuilt[t][l]) n += p[0] == 'V' ? 0 : p[0] == 'C' ? Convert.ToInt32(p.Split(':')[2], 16) : (p.Length - 2) / 2;   // V: verified, not copied
                     Eq(rsize[t][l], n, "rebuilt table " + t + " exe " + l + ": size");
                 }
         }

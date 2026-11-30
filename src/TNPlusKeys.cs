@@ -14,12 +14,14 @@ using System.Text.RegularExpressions;
 
 static partial class TNPlus
 {
-    // one command of the game: default and current key (scancode, 0x80 + code for E0 keys) and modifier
-    // (0 none, 1 Shift, 2 Ctrl, 3 Alt)
+    // one command of the game: the game's own key (Own), the key it comes with here (Def: the game's own, but for
+    // Centre view, which comes without a key: its F is freelook's) and the current one (scancode, 0x80 + code for E0
+    // keys; 0: no key) and modifier (0 none, 1 Shift, 2 Ctrl, 3 Alt)
     class GameKey
     {
-        public string Id, Group, Name; public int DefSc, DefMod, Sc, Mod, Mouse; public bool Fixed;
-        public bool Changed { get { return Sc != DefSc || Mod != DefMod; } }
+        public string Id, Group, Name; public int OwnSc, OwnMod, DefSc, DefMod, Sc, Mod, Mouse; public bool Fixed;
+        public bool Changed { get { return Sc != DefSc || Mod != DefMod; } }      // (not as it comes: written in the ini)
+        public bool Moved { get { return Sc != OwnSc || Mod != OwnMod; } }        // (not on the game's own key: translated)
     }
     static readonly string[] MOD_NAMES = { "", "SHIFT", "CTRL", "ALT" };
     static readonly string[] KEY_GROUPS = { "MOVEMENT", "VIEW", "WEAPONS", "SQUAD", "MAP", "DRONE", "SYSTEM" };
@@ -29,7 +31,7 @@ static partial class TNPlus
     {
         List<GameKey> l = new List<GameKey>();
         Action<string, string, string, int, int, bool> k = (g, id, name, sc, mod, fix) =>
-            l.Add(new GameKey { Group = g, Id = id, Name = name, DefSc = sc, DefMod = mod, Sc = sc, Mod = mod, Fixed = fix });
+            l.Add(new GameKey { Group = g, Id = id, Name = name, OwnSc = sc, OwnMod = mod, DefSc = sc, DefMod = mod, Sc = sc, Mod = mod, Fixed = fix });
         // from the game's key card (Quick Reference Card)
         k("MOVEMENT", "fwd", "Forward", 0x11, 0, false); k("MOVEMENT", "back", "Back", 0x2D, 0, false);
         k("MOVEMENT", "turnl", "Turn left", 0x1E, 0, false); k("MOVEMENT", "turnr", "Turn right", 0x20, 0, false);
@@ -68,6 +70,8 @@ static partial class TNPlus
         k("SYSTEM", "pause", "Pause", 0x19, 0, false); k("SYSTEM", "objectives", "Objectives", 0x42, 0, false);
         k("SYSTEM", "help", "Help", 0x35, 0, false); k("SYSTEM", "exit", "Exit game", 0x2D, 3, false);
         k("SYSTEM", "options", "Options", 0x18, 0, true); k("SYSTEM", "abort", "Abort mission", 0x01, 2, true);
+        GameKey centre = l.Find(x => x.Id == "centre");      // F is freelook's: Centre view comes without a key
+        centre.DefSc = centre.Sc = 0;
         return l;
     }
 
@@ -91,7 +95,7 @@ static partial class TNPlus
         }
         return KeyName(sc);
     }
-    static string ChordName(int sc, int mod) { return (mod > 0 ? MOD_NAMES[mod] + "+" : "") + ScanName(sc); }
+    static string ChordName(int sc, int mod) { return sc == 0 ? "-" : (mod > 0 ? MOD_NAMES[mod] + "+" : "") + ScanName(sc); }
 
     // ini: key_game_<id> = [SHIFT+|CTRL+|ALT+]scancode (hex), only the changed ones
     static void ParseGameKey(string id, string v)
@@ -118,12 +122,12 @@ static partial class TNPlus
         foreach (GameKey g in GameKeys) g.Mouse = 0;
         for (int i = 0; i < ToolMouse.Length; i++) ToolMouse[i] = 0;
         foreach (GameKey g in GameKeys) { g.Sc = g.DefSc; g.Mod = g.DefMod; }
-        ScanFreelook = 0x15; ScanNoclip = 0x16; ScanDistance = 0x24; ScanStereo = 0x41;
+        ScanFreelook = 0x21; ScanNoclip = 0x16; ScanDistance = 0x24; ScanStereo = 0x41;
         ResolveToolClashes();
     }
 
-    // a game command on a plain key the tool uses (the game's previous target on Y, freelook's key) goes to the
-    // first free key of these: K L ; 7 8 9 0
+    // a game command on a plain key the tool uses (the game's previous target when freelook is on Y, as it was
+    // before version 4 of the keys) goes to the first free key of these: K L ; 7 8 9 0
     static readonly int[] SPARE_KEYS = { 0x25, 0x26, 0x27, 0x08, 0x09, 0x0A, 0x0B };
     static void ResolveToolClashes()
     {
@@ -160,6 +164,7 @@ static partial class TNPlus
     static string AssignMouse(GameKey g, int tool, int m)
     {
         string name = g != null ? g.Name.ToLowerInvariant() : KEY_WHAT[tool];
+        if (g != null && g.Sc == 0 && m != 0) return name + ": give it a key first (the second bind presses that key)";
         string before = MouseOwner(m);
         foreach (GameKey o in GameKeys) if (m != 0 && o.Mouse == m) o.Mouse = 0;
         for (int i = 0; i < ToolMouse.Length; i++) if (m != 0 && ToolMouse[i] == m) ToolMouse[i] = 0;
@@ -203,6 +208,7 @@ static partial class TNPlus
     }
     static void SendChord(GameKey g, bool down)
     {
+        if (g.Sc == 0) return;                       // (a command without a key)
         int msc = g.Mod == 1 ? 0x2A : g.Mod == 2 ? 0x1D : g.Mod == 3 ? 0x38 : 0;
         if (down) { if (msc != 0) SendScan(msc, false); SendScan(g.Sc, false); }
         else { SendScan(g.Sc, true); if (msc != 0) SendScan(msc, true); }
@@ -252,7 +258,9 @@ static partial class TNPlus
         GameKey o = GameKeyOwner(sc, mod, g);
         int t = mod == 0 ? ToolKeyOwner(sc, -1) : -1;
         if (o != null && o.Fixed) return ChordName(sc, mod) + " is the game's " + o.Name.ToLowerInvariant() + " key: pick another one";
-        if (t >= 0 && (g.Mod != 0 || g.Sc >= 0x80 || Array.IndexOf(KEY_RESERVED, g.Sc) >= 0))
+        // a command that has no key yet has none to give in exchange
+        if (o != null && g.Sc == 0) return ChordName(sc, mod) + " is the " + o.Name.ToLowerInvariant() + " key: move that one first";
+        if (t >= 0 && (g.Sc == 0 || g.Mod != 0 || g.Sc >= 0x80 || Array.IndexOf(KEY_RESERVED, g.Sc) >= 0))
             return ChordName(sc, mod) + " is Terra Nova Plus " + KEY_WHAT[t] + ": change that one first";
         // the command whose key is taken gets this one's old key; not Shift, which is the bound's alone: a spare key
         int oSc = g.Sc, oMod = g.Mod;
@@ -420,7 +428,7 @@ static partial class TNPlus
     }
 
     // ---- in the game (addresses: _MODS/re/kb_cave.json)
-    const uint KB_CODE = 0x46AA20, KB_INSTALL = 0x46AA20, KB_MAP_FN = 0x46AA92, KB_DATA = 0x469A10, KB_DATA_END = 0x469F30;
+    const uint KB_CODE = 0x46AA20, KB_INSTALL = 0x46AA20, KB_MAP_FN = 0x46AAAF, KB_DATA = 0x469A10, KB_DATA_END = 0x469F30;
     const uint KB_ACTIVE = 0x469A10, KB_STATE = 0x469A14, KB_SITE = 0x469A18, KB_RESUME = 0x469A1C, KB_PM = 0x469A20;
     const uint KB_PATCH = 0x469A24, KB_ACT = 0x469A30, KB_MAP = 0x469B30;
     // after each translated key release: a game key still down that no key held explains is released (a stray
@@ -431,16 +439,16 @@ static partial class TNPlus
     const string KB_HOOK_OLD = "89542404895C2408", KB_SITE_SIG = "0FBEC0257F01000080F4010AE47423", KB_RESUME_SIG = "C1E2088AD0895304";
     const string KB_CODE_HEX =
         "833D149A46000175259CFA565751BE249A46008B3D189A4600B90B000000F3A4595F5E9DC705149A46000200000089542408895C240CC3510FB6C8F6C401740A808C0B1004000001EB0880A40B10040000FE8B0B81E1FFFF00006689041983C10281F910" +
-        "0400007205B910000000890B59C35755520FB6C05089C183E07F31ED83F82A7505BD0100000083F8367505BD0200000083F81D7505BD0400000083F8387505BD0800000085ED741DF6C180750B092D209A4600E950030000F7D5212D209A4600E9430300" +
-        "00F6C1800F85440200000FB73445309A4600F7C6008000000F8509020000F7C6004000000F851A030000833D109A4600000F84E10100008B15209A460031FFF7C203000000740383CF01F7C204000000740383CF02F7C208000000740383CF0483FF0074" +
-        "1883FF01741383FF02740E83FF040F85A0010000BF030000008D34870FB73475309B4600F7C600800000754683FF030F847F01000085FF0F84770100000FB734C5309B4600F7C6008000000F8463010000F7C600030000751989F781E7FF00000081FFFF" +
-        "0000000F8438010000E91001000089F781E7FF00000081FFFF0000000F841F010000C1EE0883E60331ED8B15209A460083FE017436F7C203000000744881CD0008000050F7C201000000740AB82A000000E851FEFFFFF7C202000000740AB836000000E8" +
-        "3FFEFFFF58EB1AF7C203000000751281CD0001000050B82A010000E823FEFFFF5883FE02741CF7C204000000742E81CD0010000050B81D000000E804FEFFFF58EB1AF7C204000000751281CD0002000050B81D010000E8E8FDFFFF5883FE03741CF7C208" +
-        "000000742E81CD0020000050B838000000E8C9FDFFFF58EB1AF7C208000000751281CD0004000050B838010000E8ADFDFFFF5809FD81CD0080000066892C45309A46005089F80D00010000E88FFDFFFF58E97801000089FD81CD0080000066892C45309A" +
-        "46005089F80D00010000E86CFDFFFF58E95501000066C70445309A4600FF80E94601000066C70445309A46000040E91D01000089F781E7FF00000081FFFF0000000F84230100005089F80D00010000E827FDFFFF58E9100100000FB73445309A460066C7" +
-        "0445309A46000000F7C6008000000F84D800000089F781E7FF00000081FFFF0000000F84DE0000005089F8E8E7FCFFFF8B15209A4600F7C6000100007412F7C203000000750AB82A000000E8C7FCFFFFF7C6000200007412F7C204000000750AB81D0000" +
-        "00E8ADFCFFFFF7C6000400007412F7C208000000750AB838000000E893FCFFFFF7C6000800007424F7C201000000740AB82A010000E879FCFFFFF7C202000000740AB836010000E867FCFFFFF7C6001000007412F7C204000000740AB81D010000E84DFC" +
-        "FFFFF7C6002000007412F7C208000000740AB838010000E833FCFFFFE877F3FFFF58EB1A5989C883E07F81F180000000D1E181E10001000009C85A5D5FC3585A5D5F8B0D1C9A4600890C24C3";
+        "0400007205B910000000890B59C36089C20FBCC174130FB3C10FB68049AE460009D0E8ACFFFFFFEBE861C35755520FB6C05089C183E07F31EDBA030000003A8249AE460075030FABD54A79F285ED0F8493000000F6C1807536852D209A46007520092D20" +
+        "9A46005989C883E07F81F180000000D1E181E10001000009C85A5D5FC3585A5D5F8B0D1C9A4600890C24C3F7D5212D209A460083FDF775CB31C9BF7F00000066813C7D309A4600FFC0752F85C9750641E81AFFFFFF0FB634FD309B460089F581CD008000" +
+        "0066892C7D309A4600508D8600010000E8F6FEFFFF584F79C285C97482EB9AF6C1800F854A0200000FB73445309A4600F7C6008000000F8502020000F7C6004000000F8557FFFFFF833D109A4600000F84B60100008B15209A460089D183E10CD1E9F7C2" +
+        "03000000740383C9010FB734C5309B460089CF83FF047507BF03000000EB0583FF03734C8D14870FB71455309B4600F7C200800000742483FF03751881FAFF8000007510E8670000000F859F000000E94401000089D6E99300000085FF0F844401000083" +
+        "FF037513F7C2004000007556E83B0000000F842C010000F7C6008000000F8420010000F7C104000000755FF7C600030000755789F781E7FF00000081FFFF0000000F84ED000000E9C5000000F7C600800000740B89F2F7D2F7C2FF000000C339F6C3E8F0" +
+        "000000500D00010000E8D1FDFFFF8B0424E8C9FDFFFF5866C70445309A4600FFC0E967FEFFFF89F781E7FF00000081FFFF0000000F8496000000C1EE0883E60331ED575031D2B9040000000FB68148AE4600F68403100400000174030FABCAE2EAD1EABF" +
+        "010000000FB68F4CAE460021D139F7751D85C975288D47070FABC50FB68F4FAE4600B800010000E88AFDFFFFEB0FE30D8D470A0FABC531C0E879FDFFFF4783FF0472C1585F09FDEB0289FD81CD0080000066892C45309A46005089F80D00010000E815FD" +
+        "FFFF58E9BDFDFFFF66C70445309A4600FF80E9AEFDFFFF66C70445309A46000040E805000000E980FDFFFFF605209A4600087415F6834804000001750C50B838010000E8CFFCFFFF58C3F68348040000010F856EFDFFFF89F781E7FF00000081FFFF0000" +
+        "000F845AFDFFFF5089F80D00010000E89FFCFFFF58E947FDFFFF0FB73445309A460066C70445309A46000000F7C6008000000F840FFDFFFF89F781E7FF00000081FFFF0000000F8415FDFFFF5089F8E85FFCFFFF8B15209A4600BF010000000FB68F4CAE" +
+        "460021D18D47070FA3C6731285C9750E0FB68F4FAE460031C0E86CFCFFFF8D470A0FA3C6730AB800010000E85AFCFFFF4783FF0472C5E85DF3FFFF58E9BCFCFFFF2A361D38030408010408";
     static int keysState = 0;                       // 0 to do, 1 in place, -1 nothing to change or unavailable
     static bool keysActive = false;
 
@@ -457,9 +465,19 @@ static partial class TNPlus
     {
         ushort[] map = new ushort[512];
         foreach (GameKey g in GameKeys)
-            if (g.Changed && !g.Fixed && g.Sc < 0x80) map[g.Sc * 4 + g.Mod] = (ushort)(0x8000 | g.DefSc | (g.DefMod << 8));
+            if (g.Moved && !g.Fixed && g.Sc > 0 && g.Sc < 0x80) map[g.Sc * 4 + g.Mod] = (ushort)(0x8000 | g.OwnSc | (g.OwnMod << 8));
+        foreach (GameKey g in GameKeys)             // (a command without a key: its own key gives nothing either)
+            if (g.Moved && g.OwnSc < 0x80 && GameKeyOwner(g.OwnSc, g.OwnMod, null) == null) map[g.OwnSc * 4 + g.OwnMod] = 0x80FF;
+        // Alt + a moved key gives its plain translation (Alt hidden), never the key as it is (AZERTY Q / D are the
+        // game's turn keys: the player turned while strafing after an Alt order). Where the game's own Alt chord is
+        // still on that key (Alt+D cautious advance with D a sidestep), 0x4000: the order is tapped, then the plain
+        // translation once Alt is let go.
         foreach (GameKey g in GameKeys)
-            if (g.Changed && g.DefSc < 0x80 && GameKeyOwner(g.DefSc, g.DefMod, null) == null) map[g.DefSc * 4 + g.DefMod] = 0x80FF;
+        {
+            if (g.OwnMod != 3 || g.Moved || g.Fixed || g.OwnSc >= 0x80 || map[g.OwnSc * 4 + 3] != 0) continue;
+            ushort p = map[g.OwnSc * 4];
+            if ((p & 0x8000) != 0 && (p & 0xFF) != 0xFF && (p & 0x300) == 0) map[g.OwnSc * 4 + 3] = 0x4000;
+        }
         byte[] b = new byte[1024];
         Buffer.BlockCopy(map, 0, b, 0, 1024);
         return b;
@@ -470,7 +488,7 @@ static partial class TNPlus
     static void TryKeys()
     {
         keysState = -1;
-        int n = GameKeys.FindAll(g => g.Changed).Count;
+        int n = GameKeys.FindAll(g => g.Moved).Count;
         int lang = -1;
         for (int l = 0; l < 2; l++)
         {
@@ -581,7 +599,7 @@ static partial class TNPlus
             if (hwnd == IntPtr.Zero && (hwnd = GameWindow()) == IntPtr.Zero) return;
             PostKeyUp(hwnd, c & 0x7F, c >= 0x80);
             foreach (GameKey g in GameKeys)                // the key that was pressed for it, when moved
-                if (g.DefSc == c && g.Sc != c && g.Sc < 0x80) PostKeyUp(hwnd, g.Sc, false);
+                if (g.OwnSc == c && g.Sc != c && g.Sc > 0 && g.Sc < 0x80) PostKeyUp(hwnd, g.Sc, false);
         }
     }
 
