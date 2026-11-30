@@ -17,7 +17,7 @@
 set -u
 
 REPO="skw-1337/terra-nova-plus"
-FALLBACK_ZIP="https://github.com/$REPO/releases/download/v1.2.6/TerraNovaPlus_v1.2.6.zip"
+FALLBACK_ZIP="https://github.com/$REPO/releases/download/v1.2.8/TerraNovaPlus_v1.2.8.zip"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WINDOW_H=900                              # TN+'s window with its title bar, plus a little room for a panel
 
