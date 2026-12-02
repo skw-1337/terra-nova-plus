@@ -76,6 +76,10 @@ static partial class TNPlus
         "Sound Blaster FM synthesis, the default of the digital editions", "the game's TN.CFG is left as it is",
         "the game's own AWE32 bank by Eric Brosius (FF.SBK) with the AWE32 ROM samples, played by DOSBox" };
     static bool OptAweExact = false;                // AWE32: the bank as the card played it, nothing completed or tuned (see AweBank.cs)
+    // AWE32: the chorus and the reverb DOSBox's FluidSynth adds to the bank (ini awe32_chorus / awe32_reverb, see AweFx):
+    // "auto", "on", "off" or DOSBox's custom values. Test build: the chorus off, to hear the bank without DOSBox's chorus
+    const string AWE_CHORUS = "off", AWE_REVERB = "auto";
+    static string OptAweChorus = AWE_CHORUS, OptAweReverb = AWE_REVERB;
     static int LaunchTarget = 0;                    // 0 game, 1 demo 1, 2 demo 2
     static readonly string[] TARGET_NAMES = { "GAME", "DEMO 1", "DEMO 2" };
     static readonly string[] TARGET_DIRS = { "TNOVA", "TNDEMO1", "TNDEMO2" };
@@ -1282,8 +1286,8 @@ static partial class TNPlus
             string path = Path.Combine(ExeDir, "TNPlus_awe32.sf2");
             File.WriteAllBytes(path, sf2);
             string conf = Path.Combine(ExeDir, "TNPlus_music.conf");
-            File.WriteAllText(conf, "# Terra Nova Plus: AWE32 music (the game's FF.SBK bank) played by FluidSynth\r\n" +
-                "[midi]\r\nmididevice = fluidsynth\r\n[fluidsynth]\r\nsoundfont = " + path + "\r\n");
+            File.WriteAllText(conf, AweMusicConf(path));
+            Console.WriteLine("AWE32: DOSBox's chorus " + AweChorus() + ", reverb " + AweReverb() + " (awe32_chorus, awe32_reverb in TNPlus.ini).");
             Console.WriteLine("Music: AWE32 bank with the AWE32 ROM samples.");
             return conf;
         }
@@ -1292,6 +1296,59 @@ static partial class TNPlus
             Console.WriteLine("AWE32 music unavailable (" + e.Message + "), the Windows MIDI synthesizer is used.");
             return null;
         }
+    }
+
+    // The music conf of the AWE32 choice: DOSBox's FluidSynth with the soundfont made from the game's bank, its chorus and
+    // its reverb as awe32_chorus / awe32_reverb say. Only this choice gets a music conf: Roland (and AWE32 without its
+    // ROM) goes to the Windows MIDI synthesizer through the edition's own DOSBox config, no FluidSynth, nothing of this.
+    static string AweMusicConf(string soundfont)
+    {
+        return "# Terra Nova Plus: AWE32 music (the game's FF.SBK bank) played by FluidSynth\r\n" +
+            "[midi]\r\nmididevice = fluidsynth\r\n[fluidsynth]\r\nsoundfont = " + soundfont + "\r\n" +
+            "fsynth_chorus = " + AweChorus() + "\r\nfsynth_reverb = " + AweReverb() + "\r\n";
+    }
+
+    // awe32_chorus / awe32_reverb as DOSBox Staging 0.82 takes them (fsynth_chorus / fsynth_reverb): "auto", "on", "off",
+    // or its custom values, "voices level speed depth wave" for the chorus (voices a whole number, wave sine or triangle),
+    // "room damping width level" for the reverb, each within the range DOSBox checks (0.82.2 refuses a room above 1).
+    // Null when the value is none of these. DOSBox reads the numbers with a decimal point whatever the language of
+    // Windows, and quietly takes its own default for one it refuses: here they are plain digits read and written with a
+    // point too (never a French comma), the words in lower case as DOSBox compares them.
+    static readonly double[][] AWE_CHORUS_RANGE = { new[] { 0.0, 99 }, new[] { 0.0, 10 }, new[] { 0.1, 5 }, new[] { 0.0, 21 } };
+    static readonly double[][] AWE_REVERB_RANGE = { new[] { 0.0, 1 }, new[] { 0.0, 1 }, new[] { 0.0, 100 }, new[] { 0.0, 1 } };
+    static string AweFx(string value, bool chorus)
+    {
+        if (value == null) return null;
+        string[] t = value.Trim().Trim('"').ToLowerInvariant().Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+        if (t.Length == 1) return t[0] == "auto" || t[0] == "on" || t[0] == "off" ? t[0] : null;
+        if (t.Length != (chorus ? 5 : 4)) return null;
+        System.Globalization.CultureInfo inv = System.Globalization.CultureInfo.InvariantCulture;
+        double[][] range = chorus ? AWE_CHORUS_RANGE : AWE_REVERB_RANGE;
+        string[] o = new string[t.Length];
+        for (int i = 0; i < 4; i++)
+        {
+            // digits, and a decimal point except for the number of voices: no sign, no exponent, no separator
+            System.Globalization.NumberStyles style = chorus && i == 0 ? System.Globalization.NumberStyles.None : System.Globalization.NumberStyles.AllowDecimalPoint;
+            double d;
+            if (!double.TryParse(t[i], style, inv, out d) || !(d >= range[i][0] && d <= range[i][1])) return null;   // (NaN: refused too)
+            o[i] = d.ToString("0.######", inv);
+        }
+        if (chorus)
+        {
+            if (t[4] != "sine" && t[4] != "triangle") return null;
+            o[4] = t[4];
+        }
+        return string.Join(" ", o);
+    }
+    // what goes to the music conf and back to the ini: a value that is not valid gives the default
+    static string AweChorus() { return AweFx(OptAweChorus, true) ?? AWE_CHORUS; }
+    static string AweReverb() { return AweFx(OptAweReverb, false) ?? AWE_REVERB; }
+    // from the ini: a value that is not valid gives the default, and LoadSettings' message
+    static string AweFxIni(string value, bool chorus, string line)
+    {
+        string r = AweFx(value, chorus);
+        if (r == null) Console.WriteLine("Ignored bad setting: " + line);
+        return r ?? (chorus ? AWE_CHORUS : AWE_REVERB);
     }
 
     static string OnOff(bool b) { return b ? "[ON]" : "[off]"; }
@@ -3198,6 +3255,8 @@ static partial class TNPlus
                     case "scaling": OptScaling = Math.Max(0, Array.IndexOf(SCALING_NAMES, v.ToUpperInvariant())); break;
                     case "music": OptMusic = Math.Max(0, Array.IndexOf(MUSIC_NAMES, v.ToUpperInvariant())); break;
                     case "awe32_exact": OptAweExact = v != "0"; break;
+                    case "awe32_chorus": OptAweChorus = AweFxIni(v, true, l); break;
+                    case "awe32_reverb": OptAweReverb = AweFxIni(v, false, l); break;
                     case "hd": oldHd = v != "0"; oldDisplay = true; break;
                     case "hit_fix": OptHitFix = v != "0"; break;
                     case "phys_fix": OptPhysFix = v != "0"; break;
@@ -3287,6 +3346,8 @@ static partial class TNPlus
                 "; ROLAND, FM, GAME'S OWN or AWE32 (music of the game and demos; AWE32 needs awe32.raw, an AWE32 ROM dump,\r\n" +
                 "; next to TNPlus.exe, otherwise ROLAND is used)\r\nmusic = " + MUSIC_NAMES[OptMusic] + "\r\n" +
                 "; AWE32: 0 = the bank completed and tuned (missing instruments and drums from the card's own set), 1 = as the real card played it\r\nawe32_exact = " + (OptAweExact ? 1 : 0) + "\r\n" +
+                "; AWE32: DOSBox's chorus on the music: auto, on, off, or 5 values: voices (0-99) level (0-10) speed (0.1-5) depth (0-21) sine|triangle\r\nawe32_chorus = " + AweChorus() + "\r\n" +
+                "; AWE32: DOSBox's reverb on the music: auto, on, off, or 4 values: room (0-1) damping (0-1) width (0-100) level (0-1)\r\nawe32_reverb = " + AweReverb() + "\r\n" +
                 "; 1 = projectiles hit at any frame rate (the game misses moving targets above ~30 fps: multipulsar, drones)\r\nhit_fix = " + (OptHitFix ? 1 : 0) + "\r\n" +
                 "; 1 = physics (walking, jumps, falls), the soldiers' idle gestures and the descrambler text at the same speed whatever the frame rate\r\nphys_fix = " + (OptPhysFix ? 1 : 0) + "\r\n" +
                 "; 1 = smoke grenades make a thicker cloud that lasts about twice as long\r\nthick_smoke = " + (OptThickSmoke ? 1 : 0) + "\r\n" +

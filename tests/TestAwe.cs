@@ -1331,6 +1331,117 @@ static partial class TNPlus
             Eq(129, new AweSf2(File.ReadAllBytes(sf2)).Presets().Count, "the soundfont written: the bank's programs, the first one for the others");
         }
 
+        // ------------------------------------------------------------------ DOSBox's chorus and reverb on the bank (awe32_chorus, awe32_reverb)
+        // the music conf of the AWE32 choice up to its soundfont line
+        static string AweConfHead(string soundfont)
+        {
+            return "# Terra Nova Plus: AWE32 music (the game's FF.SBK bank) played by FluidSynth\r\n" +
+                "[midi]\r\nmididevice = fluidsynth\r\n[fluidsynth]\r\nsoundfont = " + soundfont + "\r\n";
+        }
+
+        [Test] static void Awe_Fx_WhatDosboxTakes()
+        {
+            foreach (bool chorus in new[] { true, false })
+            {
+                string what = chorus ? "chorus: " : "reverb: ";
+                Eq("auto", AweFx("auto", chorus), what + "auto"); Eq("on", AweFx("ON", chorus), what + "ON"); Eq("off", AweFx(" Off\t", chorus), what + "Off");
+                Eq("auto", AweFx("\"auto\"", chorus), what + "auto in quotes");
+                foreach (string bad in new[] { null, "", " ", "\"\"", "yes", "no", "0", "1", "default", "custom", "auto auto", "of f" })
+                    Eq(null, AweFx(bad, chorus), what + Show(bad));
+            }
+            // the chorus: voices (a whole number, 0-99) level (0-10) speed (0.1-5 Hz) depth (0-21) sine|triangle
+            Eq("3 1.2 0.3 8 sine", AweFx("3 1.2 0.3 8.0 sine", true), "DOSBox's own chorus given as values");
+            Eq("0 0 0.1 0 sine", AweFx("0 0 0.1 0 sine", true), "the lowest of each");
+            Eq("99 10 5 21 triangle", AweFx("99 10.0 5.000 21 TRIANGLE", true), "the highest of each");
+            Eq("7 0.5 2.25 0.125 triangle", AweFx("\" 007   .5\t2.250  0.125 Triangle \"", true), "quotes, spaces, zeros: one plain form");
+            foreach (string bad in new[] { "100 1.2 0.3 8 sine", "3 10.000001 0.3 8 sine", "3 1.2 0.099999 8 sine", "3 1.2 5.000001 8 sine",
+                "3 1.2 0.3 21.000001 sine", "3.5 1.2 0.3 8 sine", "3. 1.2 0.3 8 sine", "3 1.2 0.3 8", "3 1.2 0.3 8 saw", "3 1.2 0.3 8 sine sine",
+                "3 1,2 0,3 8 sine", "3 1.2 0.3 8 \"sine\"", "three 1.2 0.3 8 sine", "3 1.2e0 0.3 8 sine", "3 1.2 0.3 -8 sine", "0.61 0.23 0.76 0.56" })
+                Eq(null, AweFx(bad, true), "chorus: " + bad);
+            // the reverb: room (0-1, DOSBox Staging 0.82.2 refuses more) damping (0-1) width (0-100) level (0-1)
+            Eq("0.61 0.23 0.76 0.56", AweFx("0.61 0.23 0.76 0.56", false), "DOSBox's own reverb given as values");
+            Eq("0 0 0 0", AweFx("0 0.0 .0 0.", false), "the lowest of each");
+            Eq("1 1 100 1", AweFx("1 1.0 100 1.000", false), "the highest of each");
+            foreach (string bad in new[] { "1.000001 0.23 0.76 0.56", "1.2 0.23 0.76 0.56", "0.61 1.000001 0.76 0.56", "0.61 0.23 100.000001 0.56",
+                "0.61 0.23 0.76 1.000001", "0.61 0.23 0.76", "0.61 0.23 0.76 0.56 sine", "0,61 0,23 0,76 0,56", "0.61 0.23 0.76 -0.56",
+                "0.61 0.23 0.76 1e-1", "0.61 0.23 0.76 .", "3 1.2 0.3 8 sine" })
+                Eq(null, AweFx(bad, false), "reverb: " + bad);
+            // what comes out is what goes in again: the ini and the conf never drift
+            foreach (string v in new[] { "auto", "on", "off", "3 1.2 0.3 8 sine", "99 10 5 21 triangle", "7 0.5 2.25 0.125 triangle", "12 0.333333 0.1 20.5 sine" })
+                Eq(v, AweFx(AweFx(v, true), true), "chorus read twice: " + v);
+            foreach (string v in new[] { "auto", "on", "off", "0.61 0.23 0.76 0.56", "1 1 100 1", "0.333333 0.5 12.5 0.000001" })
+                Eq(v, AweFx(AweFx(v, false), false), "reverb read twice: " + v);
+            // more decimals than DOSBox needs: six kept
+            Eq("3 1.234568 0.3 8 sine", AweFx("3 1.23456789 0.3 8 sine", true), "six decimals");
+        }
+
+        [Test] static void Awe_MusicConf_ExactText()
+        {
+            string sf = @"C:\Games\Terra Nova Plus\TNPlus_awe32.sf2";
+            Eq("# Terra Nova Plus: AWE32 music (the game's FF.SBK bank) played by FluidSynth\r\n[midi]\r\nmididevice = fluidsynth\r\n" +
+                "[fluidsynth]\r\nsoundfont = C:\\Games\\Terra Nova Plus\\TNPlus_awe32.sf2\r\nfsynth_chorus = off\r\nfsynth_reverb = auto\r\n",
+                AweMusicConf(sf), "this build as it comes: no chorus, DOSBox's own reverb");
+            OptAweChorus = "auto";
+            Eq(AweConfHead(sf) + "fsynth_chorus = auto\r\nfsynth_reverb = auto\r\n", AweMusicConf(sf), "awe32_chorus = auto: as DOSBox comes");
+            OptAweChorus = "on"; OptAweReverb = "off";
+            Eq(AweConfHead(sf) + "fsynth_chorus = on\r\nfsynth_reverb = off\r\n", AweMusicConf(sf), "on / off");
+            OptAweChorus = "3 1.2 0.3 8 sine"; OptAweReverb = "0.61 0.23 0.76 0.56";
+            Eq(AweConfHead(sf) + "fsynth_chorus = 3 1.2 0.3 8 sine\r\nfsynth_reverb = 0.61 0.23 0.76 0.56\r\n", AweMusicConf(sf), "custom values");
+            // checked again when written: what DOSBox would not take never reaches the file, in any culture
+            foreach (string culture in new[] { "en-US", "fr-FR", "de-DE", "tr-TR" })
+                IniInCulture(culture, delegate
+                {
+                    OptAweChorus = "5 2.5 0.75 12.5 TRIANGLE"; OptAweReverb = " 0.90 0.10 20 0.35 ";
+                    Eq(AweConfHead(sf) + "fsynth_chorus = 5 2.5 0.75 12.5 triangle\r\nfsynth_reverb = 0.9 0.1 20 0.35\r\n", AweMusicConf(sf),
+                        culture + ": decimal points, lower case");
+                    foreach (string bad in new[] { "3 1,2 0,3 8 sine", "100 1.2 0.3 8 sine", "loud", "", null })
+                    {
+                        OptAweChorus = bad; OptAweReverb = bad == null ? null : bad.Replace("3 1,2 0,3 8 sine", "0,61 0,23 0,76 0,56");
+                        Eq(AweConfHead(sf) + "fsynth_chorus = off\r\nfsynth_reverb = auto\r\n", AweMusicConf(sf), culture + ": the defaults for " + Show(bad));
+                    }
+                });
+        }
+
+        [Test] static void Awe_PrepareAwe_ChorusAndReverbFromTheIniToTheConf()
+        {
+            AweSbk s; AweMdi m; AweDls d;
+            AweCardInputs(out s, out m, out d);
+            LaunchKit.Game();
+            string snd = Path.Combine(GameDir, "TNOVA", "SOUND"), game = GameDir;
+            PutFile(Path.Combine(snd, "FF.SBK"), s.Image());
+            PutFile(Path.Combine(snd, "SBAWE32.MDI"), m.Image());
+            PutFile(Path.Combine(ExeDir, "awe32.raw"), AweRomImage());
+            string conf = Path.Combine(ExeDir, "TNPlus_music.conf"), head = AweConfHead(Path.Combine(ExeDir, "TNPlus_awe32.sf2"));
+            // no ini: the defaults of this build
+            string r = null, said = LaunchKit.Said(() => r = PrepareAwe("TNOVA"));
+            Eq(conf, r, "the music conf");
+            Eq(head + "fsynth_chorus = off\r\nfsynth_reverb = auto\r\n", File.ReadAllText(conf), "TNPlus_music.conf as this build comes");
+            Has(said, "AWE32: DOSBox's chorus off, reverb auto (awe32_chorus, awe32_reverb in TNPlus.ini)." + Environment.NewLine, "said");
+            Eq((byte)'#', File.ReadAllBytes(conf)[0], "no byte order mark");
+            // the ini says otherwise
+            IniPut("music = AWE32", "awe32_chorus = AUTO", "awe32_reverb = Off", "game_dir = " + game);
+            IniLoad();
+            said = LaunchKit.Said(() => r = PrepareAwe("TNOVA"));
+            Eq(head + "fsynth_chorus = auto\r\nfsynth_reverb = off\r\n", File.ReadAllText(conf), "awe32_chorus = AUTO, awe32_reverb = Off");
+            Has(said, "AWE32: DOSBox's chorus auto, reverb off (", "said");
+            // custom values, on a French Windows
+            IniInCulture("fr-FR", delegate
+            {
+                IniPut("music = AWE32", "awe32_chorus = 4 1.50 0.25 6.5 Triangle", "awe32_reverb = \"0.9 0.1 20 0.35\"", "game_dir = " + game);
+                IniLoad();
+                LaunchKit.Said(() => r = PrepareAwe("TNOVA"));
+                Eq(head + "fsynth_chorus = 4 1.5 0.25 6.5 triangle\r\nfsynth_reverb = 0.9 0.1 20 0.35\r\n", File.ReadAllText(conf), "custom values in fr-FR");
+                // French decimals in the ini: refused, the defaults in the conf (DOSBox would read 1,5 as 1)
+                IniPut("music = AWE32", "awe32_chorus = 4 1,5 0,25 6,5 triangle", "awe32_reverb = 0,9 0,1 20 0,35", "game_dir = " + game);
+                IniLoad();
+                LaunchKit.Said(() => r = PrepareAwe("TNOVA"));
+                Eq(head + "fsynth_chorus = off\r\nfsynth_reverb = auto\r\n", File.ReadAllText(conf), "decimal commas in the ini: the defaults");
+            });
+            // nothing but the soundfont and the conf written next to the tool, the game's files left alone
+            Ok(File.Exists(Path.Combine(ExeDir, "TNPlus_awe32.sf2")), "the soundfont");
+            Eq(LaunchKit.TNCFG, File.ReadAllText(LaunchKit.Cfg("TNOVA")), "TN.CFG untouched by PrepareAwe");
+        }
+
         [Test] static void Awe_SameInputSameBank()
         {
             AweSbk s; AweDls d;

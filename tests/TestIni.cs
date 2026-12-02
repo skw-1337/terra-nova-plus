@@ -17,7 +17,8 @@ static partial class TNPlus
         static readonly string[] IniDefaults = {
             "display = HD", "launch = GAME", "freelook = 1", "noclip = 0", "shift_run = 0", "view_distance = FAR", "terrain_detail = SHARPER",
             "terrain_fps = 60", "widescreen = 3", "wide_hud = 1", "wide_menus = 0", "fps_counter = 1", "speed_fixes = 1", "small_views = 1",
-            "update_check = 1", "stereo_fix = 0", "scaling = SHARP", "music = ROLAND", "awe32_exact = 0", "hit_fix = 1", "phys_fix = 1",
+            "update_check = 1", "stereo_fix = 0", "scaling = SHARP", "music = ROLAND", "awe32_exact = 0", "awe32_chorus = off",
+            "awe32_reverb = auto", "hit_fix = 1", "phys_fix = 1",
             "thick_smoke = 0", "sky_pictures = 1", "field_of_view = GAME", "object_distance = MAX", "edge_objects = 1",
             "sensitivity_x = 12", "sensitivity_y = 8", "invert_y = 0", "noclip_speed = 15", "cpu_cycles = 1800000",
             "speed_version = 6", "key_freelook = 21", "key_noclip = 16", "key_distance = 24", "key_stereo = 41",
@@ -31,7 +32,8 @@ static partial class TNPlus
                 "display = 320X400", "launch = DEMO 2", "freelook = 0", "noclip = 1", "shift_run = 1", "view_distance = NORMAL",
                 "terrain_detail = SHARP", "terrain_fps = 45", "widescreen = 1", "wide_hud = 0", "wide_menus = 1", "fps_counter = 0",
                 "speed_fixes = 0", "small_views = 0", "update_check = 0", "stereo_fix = 1", "scaling = GAME'S OWN",
-                "music = AWE32", "awe32_exact = 1", "hit_fix = 0", "phys_fix = 0", "thick_smoke = 1", "sky_pictures = 0", "field_of_view = 110",
+                "music = AWE32", "awe32_exact = 1", "awe32_chorus = 2 0.5 1.5 10 triangle", "awe32_reverb = 0.8 0.25 50 0.4",
+                "hit_fix = 0", "phys_fix = 0", "thick_smoke = 1", "sky_pictures = 0", "field_of_view = 110",
                 "object_distance = GAME", "edge_objects = 0", "wide_attach = 1", "inplace_attach = 1", "keep_dos = 1",
                 "smooth_cells = 40", "sensitivity_x = 20", "sensitivity_y = 3", "invert_y = 1", "noclip_speed = 2.5",
                 "cpu_cycles = 2200000", "speed_version = 6", "key_freelook = 3F", "key_noclip = 40", "key_distance = 26",
@@ -264,6 +266,7 @@ static partial class TNPlus
             No(OptWideHud, "wide_hud"); Ok(OptWideMenus, "wide_menus"); No(OptFpsCounter, "fps_counter"); No(OptSpeedFix, "speed_fixes");
             No(OptSmallViews, "small_views"); No(OptUpdateCheck, "update_check"); Ok(OptStereoFix, "stereo_fix");
             Eq(0, OptScaling, "scaling"); Eq(3, OptMusic, "music"); Ok(OptAweExact, "awe32_exact");
+            Eq("2 0.5 1.5 10 triangle", OptAweChorus, "awe32_chorus"); Eq("0.8 0.25 50 0.4", OptAweReverb, "awe32_reverb");
             No(OptHitFix, "hit_fix"); No(OptPhysFix, "phys_fix"); Ok(OptThickSmoke, "thick_smoke"); No(OptSkyPictures, "sky_pictures");
             Eq(3, OptFov, "field_of_view"); Eq(0, OptObjDist, "object_distance"); No(OptEdge, "edge_objects");
             Ok(OptWideAttach, "wide_attach"); Ok(OptInPlaceAttach, "inplace_attach"); Ok(OptKeepDos, "keep_dos");
@@ -893,6 +896,133 @@ static partial class TNPlus
                 Eq(3, OptFov, "FIELD_OF_VIEW"); Eq(0x2B, ScanDistance, "KEY_DISTANCE"); IniKeyIs("o_pickup", 0x1F, 1, "KEY_GAME_O_PICKUP = shift+1f");
                 EqList(new[] { 1, 10, 0, 0 }, ToolMouse, "MOUSE_FREELOOK = mid, MOUSE_NOCLIP = ins"); Eq(9, SensX, "SENSITIVITY_X");
             });
+        }
+
+        // ---------------------------------------------------------------- AWE32: DOSBox's chorus and reverb (awe32_chorus, awe32_reverb)
+        [Test] static void Ini_AweFx_DefaultsAndTheirComments()
+        {
+            Eq("off", AWE_CHORUS, "the default of this build: no chorus"); Eq("auto", AWE_REVERB, "the default: DOSBox's own reverb");
+            Eq("off", OptAweChorus, "at start-up"); Eq("auto", OptAweReverb, "at start-up");
+            SaveSettings();
+            Has(File.ReadAllText(IniPath), "\r\nawe32_exact = 0\r\n" +
+                "; AWE32: DOSBox's chorus on the music: auto, on, off, or 5 values: voices (0-99) level (0-10) speed (0.1-5) depth (0-21) sine|triangle\r\n" +
+                "awe32_chorus = off\r\n" +
+                "; AWE32: DOSBox's reverb on the music: auto, on, off, or 4 values: room (0-1) damping (0-1) width (0-100) level (0-1)\r\n" +
+                "awe32_reverb = auto\r\n; 1 = projectiles hit", "the two lines after awe32_exact, one comment line each");
+        }
+
+        [Test] static void Ini_AweFx_RoundTrip()
+        {
+            // awe32_chorus in the ini, what is kept and written back, awe32_reverb in the ini, what is kept and written back
+            string[][] rows = {
+                new[] { "auto", "auto", "off", "off" },
+                new[] { "on", "on", "on", "on" },
+                new[] { "off", "off", "auto", "auto" },
+                new[] { "OFF", "off", "Auto", "auto" },
+                new[] { "3 1.2 0.3 8 sine", "3 1.2 0.3 8 sine", "0.61 0.23 0.76 0.56", "0.61 0.23 0.76 0.56" },
+                new[] { "03 1.20 0.30 8.0 SINE", "3 1.2 0.3 8 sine", "0.610 .23 00.76 0.560", "0.61 0.23 0.76 0.56" },
+                new[] { "\"2 0.5 1.5 10 triangle\"", "2 0.5 1.5 10 triangle", "\"1 0 100 1\"", "1 0 100 1" },
+                new[] { "  99\t10   5  21\tTriangle ", "99 10 5 21 triangle", "0  0\t0   0", "0 0 0 0" },
+                new[] { "0 0 0.1 0 sine", "0 0 0.1 0 sine", "1 1 100 1", "1 1 100 1" },
+                new[] { "12 9.999999 4.999999 20.5 sine", "12 9.999999 4.999999 20.5 sine", "0.123456 0.5 99.5 0.999999", "0.123456 0.5 99.5 0.999999" } };
+            foreach (string[] r in rows)
+            {
+                string what = "awe32_chorus = " + r[0] + " / awe32_reverb = " + r[2];
+                OptAweChorus = "on"; OptAweReverb = "on";
+                IniPut("awe32_chorus = " + r[0], "awe32_reverb = " + r[2]);
+                string said = IniLoad();
+                Eq("", said.Trim(), what + ": nothing printed");
+                Eq(r[1], OptAweChorus, what + ": the chorus kept"); Eq(r[3], OptAweReverb, what + ": the reverb kept");
+                SaveSettings();
+                Eq(r[1], IniSavedValue("awe32_chorus"), what + ": the chorus written"); Eq(r[3], IniSavedValue("awe32_reverb"), what + ": the reverb written");
+                byte[] first = File.ReadAllBytes(IniPath);
+                OptAweChorus = "on"; OptAweReverb = "on";
+                said = IniLoad();
+                Eq("", said.Trim(), what + ": nothing printed reading it back");
+                Eq(r[1], OptAweChorus, what + ": the chorus read back"); Eq(r[3], OptAweReverb, what + ": the reverb read back");
+                SaveSettings();
+                EqBytes(first, File.ReadAllBytes(IniPath), what + ": saved again, the same file");
+            }
+        }
+
+        [Test] static void Ini_AweFx_InvalidGivesTheDefault()
+        {
+            // not one of auto / on / off, not the right number of values, a value out of DOSBox's range, not plain digits
+            string[] chorus = { "", "yes", "1", "0", "true", "auto on", "off off off off off", "3 1.2 0.3 8", "3 1.2 0.3 8 sine 1", "3 1.2 0.3 8 square",
+                "3 1.2 0.3 8 8", "3.0 1.2 0.3 8 sine", "2.5 1.2 0.3 8 sine", "-1 1.2 0.3 8 sine", "100 1.2 0.3 8 sine", "3 10.5 0.3 8 sine",
+                "3 1.2 0.05 8 sine", "3 1.2 0 8 sine", "3 1.2 5.1 8 sine", "3 1.2 0.3 21.5 sine", "3 -1.2 0.3 8 sine", "3 +1.2 0.3 8 sine",
+                "3 1,2 0,3 8 sine", "3 1.2 0.3 8e0 sine", "3 1.2.0 0.3 8 sine", "3 0x1 0.3 8 sine", "3 NaN 0.3 8 sine", "3 Infinity 0.3 8 sine",
+                "3 1.2 0.3 8 sine,", "3;1.2;0.3;8;sine", "0.61 0.23 0.76 0.56" };
+            string[] reverb = { "", "yes", "1", "0", "auto off", "0.61 0.23 0.76", "0.61 0.23 0.76 0.56 0.1", "1.01 0.23 0.76 0.56", "1.2 0.23 0.76 0.56",
+                "0.61 1.5 0.76 0.56", "0.61 0.23 100.5 0.56", "0.61 0.23 0.76 1.1", "-0.1 0.23 0.76 0.56", "+0.61 0.23 0.76 0.56",
+                "0,61 0,23 0,76 0,56", "0.61 0.23 0.76 5e-1", "0.61 0.23 0.76 NaN", "0.61 0.23 0.76 -Infinity", "0.61 0.23 0.76 sine",
+                "3 1.2 0.3 8 sine" };
+            foreach (string bad in chorus)
+            {
+                OptAweChorus = "on"; OptAweReverb = "off";
+                IniPut("awe32_chorus = " + bad, "awe32_reverb = on");
+                string said = IniLoad();
+                Has(said, "Ignored bad setting: " + ("awe32_chorus = " + bad).Trim() + Environment.NewLine, "message for awe32_chorus = " + bad);
+                Eq(1, IniCount(said, "Ignored bad setting: "), "awe32_chorus = " + bad + ": one message");
+                Eq("off", OptAweChorus, "awe32_chorus = " + bad + ": the default (not what it was before)");
+                Eq("on", OptAweReverb, "awe32_chorus = " + bad + ": the line after it read");
+            }
+            foreach (string bad in reverb)
+            {
+                OptAweChorus = "off"; OptAweReverb = "off";
+                IniPut("awe32_reverb = " + bad, "awe32_chorus = on");
+                string said = IniLoad();
+                Has(said, "Ignored bad setting: " + ("awe32_reverb = " + bad).Trim() + Environment.NewLine, "message for awe32_reverb = " + bad);
+                Eq(1, IniCount(said, "Ignored bad setting: "), "awe32_reverb = " + bad + ": one message");
+                Eq("auto", OptAweReverb, "awe32_reverb = " + bad + ": the default (not what it was before)");
+                Eq("on", OptAweChorus, "awe32_reverb = " + bad + ": the line after it read");
+            }
+            // the last line decides, a bad one too
+            IniPut("awe32_chorus = on", "awe32_chorus = loud", "awe32_reverb = junk", "awe32_reverb = off");
+            string twice = IniLoad();
+            Eq("off", OptAweChorus, "a good line then a bad one: the default"); Eq("off", OptAweReverb, "a bad line then a good one: the good one");
+            Eq(2, IniCount(twice, "Ignored bad setting: "), "one message per bad line");
+            // nothing bad is ever written back, whatever the option holds
+            foreach (string held in new[] { "loud", "3 1,2 0,3 8 sine", "", null })
+            {
+                OptAweChorus = held; OptAweReverb = held;
+                SaveSettings();
+                Eq("off", IniSavedValue("awe32_chorus"), "the option holding " + Show(held) + ": the default written");
+                Eq("auto", IniSavedValue("awe32_reverb"), "the option holding " + Show(held) + ": the default written");
+            }
+        }
+
+        [Test] static void Ini_AweFx_DecimalPointInEveryCulture()
+        {
+            // a French or German Windows writes 1,25 by itself and reads 1.250 as 1250; a Turkish one turns I into a dotless i
+            foreach (string culture in new[] { "fr-FR", "de-DE", "tr-TR" })
+                IniInCulture(culture, delegate
+                {
+                    if (culture == "tr-TR") Eq("tr" + (char)0x131 + "angle", "TRIANGLE".ToLower(), culture + ": a dotless i (the test's premise)");
+                    else Eq("1,25", (1.25).ToString(), culture + " writes a decimal comma (the test's premise)");
+                    OptAweChorus = "on"; OptAweReverb = "on";
+                    IniPut("awe32_chorus = 3 1.25 0.3 8.5 TRIANGLE", "awe32_reverb = 0.61 0.23 0.76 0.56");
+                    string said = IniLoad();
+                    Eq("", said.Trim(), culture + ": nothing printed");
+                    Eq("3 1.25 0.3 8.5 triangle", OptAweChorus, culture + ": the chorus read with a decimal point");
+                    Eq("0.61 0.23 0.76 0.56", OptAweReverb, culture + ": the reverb read with a decimal point");
+                    SaveSettings();
+                    Eq("3 1.25 0.3 8.5 triangle", IniSavedValue("awe32_chorus"), culture + ": the chorus written with a decimal point");
+                    Eq("0.61 0.23 0.76 0.56", IniSavedValue("awe32_reverb"), culture + ": the reverb written with a decimal point");
+                    // a group separator of the culture is no part of a number here: 1.250 is 1.25, never 1250
+                    IniPut("awe32_chorus = 3 1.250 0.300 8.500 sine", "awe32_reverb = 0.610 0.230 0.760 0.560");
+                    IniLoad();
+                    Eq("3 1.25 0.3 8.5 sine", OptAweChorus, culture + ": 1.250 is 1.25");
+                    Eq("0.61 0.23 0.76 0.56", OptAweReverb, culture + ": 0.610 is 0.61");
+                    // decimal commas: not numbers for DOSBox, so not taken here either (the defaults), in any culture
+                    IniPut("awe32_chorus = 3 1,25 0,3 8,5 sine", "awe32_reverb = 0,61 0,23 0,76 0,56");
+                    said = IniLoad();
+                    Eq(2, IniCount(said, "Ignored bad setting: "), culture + ": decimal commas refused");
+                    Eq("off", OptAweChorus, culture + ": the default chorus"); Eq("auto", OptAweReverb, culture + ": the default reverb");
+                    SaveSettings();
+                    string t = File.ReadAllText(IniPath);
+                    Has(t, "\r\nawe32_chorus = off\r\n", culture + ": the default written"); Has(t, "\r\nawe32_reverb = auto\r\n", culture + ": the default written");
+                });
         }
 
         // ---------------------------------------------------------------- fixed bugs
