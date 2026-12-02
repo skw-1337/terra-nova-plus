@@ -924,7 +924,10 @@ static partial class TNPlus
                 new[] { "\"2 0.5 1.5 10 triangle\"", "2 0.5 1.5 10 triangle", "\"1 0 100 1\"", "1 0 100 1" },
                 new[] { "  99\t10   5  21\tTriangle ", "99 10 5 21 triangle", "0  0\t0   0", "0 0 0 0" },
                 new[] { "0 0 0.1 0 sine", "0 0 0.1 0 sine", "1 1 100 1", "1 1 100 1" },
-                new[] { "12 9.999999 4.999999 20.5 sine", "12 9.999999 4.999999 20.5 sine", "0.123456 0.5 99.5 0.999999", "0.123456 0.5 99.5 0.999999" } };
+                new[] { "12 9.999999 4.999999 20.5 sine", "12 9.999999 4.999999 20.5 sine", "0.123456 0.5 99.5 0.999999", "0.123456 0.5 99.5 0.999999" },
+                // typed with decimal commas: kept, and written back with points
+                new[] { "3 1,2 0,3 8,5 sine", "3 1.2 0.3 8.5 sine", "0,61 0,23 0,76 0,56", "0.61 0.23 0.76 0.56" },
+                new[] { "\"4 1,50 ,25 6,0 Triangle\"", "4 1.5 0.25 6 triangle", "1,0 0,0 100,0 0,350", "1 0 100 0.35" } };
             foreach (string[] r in rows)
             {
                 string what = "awe32_chorus = " + r[0] + " / awe32_reverb = " + r[2];
@@ -951,11 +954,13 @@ static partial class TNPlus
             string[] chorus = { "", "yes", "1", "0", "true", "auto on", "off off off off off", "3 1.2 0.3 8", "3 1.2 0.3 8 sine 1", "3 1.2 0.3 8 square",
                 "3 1.2 0.3 8 8", "3.0 1.2 0.3 8 sine", "2.5 1.2 0.3 8 sine", "-1 1.2 0.3 8 sine", "100 1.2 0.3 8 sine", "3 10.5 0.3 8 sine",
                 "3 1.2 0.05 8 sine", "3 1.2 0 8 sine", "3 1.2 5.1 8 sine", "3 1.2 0.3 21.5 sine", "3 -1.2 0.3 8 sine", "3 +1.2 0.3 8 sine",
-                "3 1,2 0,3 8 sine", "3 1.2 0.3 8e0 sine", "3 1.2.0 0.3 8 sine", "3 0x1 0.3 8 sine", "3 NaN 0.3 8 sine", "3 Infinity 0.3 8 sine",
+                "3 1,2,5 0,3 8 sine", "3,0 1,2 0,3 8 sine", "3 10,5 0,3 8 sine", "3,1.2,0.3,8,sine",
+                "3 1.2 0.3 8e0 sine", "3 1.2.0 0.3 8 sine", "3 0x1 0.3 8 sine", "3 NaN 0.3 8 sine", "3 Infinity 0.3 8 sine",
                 "3 1.2 0.3 8 sine,", "3;1.2;0.3;8;sine", "0.61 0.23 0.76 0.56" };
             string[] reverb = { "", "yes", "1", "0", "auto off", "0.61 0.23 0.76", "0.61 0.23 0.76 0.56 0.1", "1.01 0.23 0.76 0.56", "1.2 0.23 0.76 0.56",
                 "0.61 1.5 0.76 0.56", "0.61 0.23 100.5 0.56", "0.61 0.23 0.76 1.1", "-0.1 0.23 0.76 0.56", "+0.61 0.23 0.76 0.56",
-                "0,61 0,23 0,76 0,56", "0.61 0.23 0.76 5e-1", "0.61 0.23 0.76 NaN", "0.61 0.23 0.76 -Infinity", "0.61 0.23 0.76 sine",
+                "0,61,5 0,23 0,76 0,56", "1,2 0,23 0,76 0,56", "0,61 0,23 0,76 1,1", "0,61,0,23,0,76,0,56",
+                "0.61 0.23 0.76 5e-1", "0.61 0.23 0.76 NaN", "0.61 0.23 0.76 -Infinity", "0.61 0.23 0.76 sine",
                 "3 1.2 0.3 8 sine" };
             foreach (string bad in chorus)
             {
@@ -983,7 +988,7 @@ static partial class TNPlus
             Eq("off", OptAweChorus, "a good line then a bad one: the default"); Eq("off", OptAweReverb, "a bad line then a good one: the good one");
             Eq(2, IniCount(twice, "Ignored bad setting: "), "one message per bad line");
             // nothing bad is ever written back, whatever the option holds
-            foreach (string held in new[] { "loud", "3 1,2 0,3 8 sine", "", null })
+            foreach (string held in new[] { "loud", "3 1,2,5 0,3 8 sine", "", null })
             {
                 OptAweChorus = held; OptAweReverb = held;
                 SaveSettings();
@@ -1014,14 +1019,23 @@ static partial class TNPlus
                     IniLoad();
                     Eq("3 1.25 0.3 8.5 sine", OptAweChorus, culture + ": 1.250 is 1.25");
                     Eq("0.61 0.23 0.76 0.56", OptAweReverb, culture + ": 0.610 is 0.61");
-                    // decimal commas: not numbers for DOSBox, so not taken here either (the defaults), in any culture
-                    IniPut("awe32_chorus = 3 1,25 0,3 8,5 sine", "awe32_reverb = 0,61 0,23 0,76 0,56");
+                    // decimal commas typed in the ini: not numbers for DOSBox, read here as the points they stand for in any
+                    // culture (1,25 is 1.25, never 125) and written back as points
+                    OptAweChorus = "on"; OptAweReverb = "on";
+                    IniPut("awe32_chorus = 4 1,25 0,3 8,5 sine", "awe32_reverb = 0,7 0,23 0,76 0,5");
                     said = IniLoad();
-                    Eq(2, IniCount(said, "Ignored bad setting: "), culture + ": decimal commas refused");
-                    Eq("off", OptAweChorus, culture + ": the default chorus"); Eq("auto", OptAweReverb, culture + ": the default reverb");
+                    Eq("", said.Trim(), culture + ": decimal commas, nothing refused");
+                    Eq("4 1.25 0.3 8.5 sine", OptAweChorus, culture + ": the chorus typed with decimal commas");
+                    Eq("0.7 0.23 0.76 0.5", OptAweReverb, culture + ": the reverb typed with decimal commas");
                     SaveSettings();
                     string t = File.ReadAllText(IniPath);
-                    Has(t, "\r\nawe32_chorus = off\r\n", culture + ": the default written"); Has(t, "\r\nawe32_reverb = auto\r\n", culture + ": the default written");
+                    Has(t, "\r\nawe32_chorus = 4 1.25 0.3 8.5 sine\r\n", culture + ": written back with points");
+                    Has(t, "\r\nawe32_reverb = 0.7 0.23 0.76 0.5\r\n", culture + ": written back with points");
+                    // a number with two separators is no number in any culture: the defaults
+                    IniPut("awe32_chorus = 4 1.250,5 0,3 8,5 sine", "awe32_reverb = 0,7 0.230,5 0,76 0,5");
+                    said = IniLoad();
+                    Eq(2, IniCount(said, "Ignored bad setting: "), culture + ": a point and a comma in one number refused");
+                    Eq("off", OptAweChorus, culture + ": the default chorus"); Eq("auto", OptAweReverb, culture + ": the default reverb");
                 });
         }
 

@@ -1356,15 +1356,28 @@ static partial class TNPlus
             Eq("7 0.5 2.25 0.125 triangle", AweFx("\" 007   .5\t2.250  0.125 Triangle \"", true), "quotes, spaces, zeros: one plain form");
             foreach (string bad in new[] { "100 1.2 0.3 8 sine", "3 10.000001 0.3 8 sine", "3 1.2 0.099999 8 sine", "3 1.2 5.000001 8 sine",
                 "3 1.2 0.3 21.000001 sine", "3.5 1.2 0.3 8 sine", "3. 1.2 0.3 8 sine", "3 1.2 0.3 8", "3 1.2 0.3 8 saw", "3 1.2 0.3 8 sine sine",
-                "3 1,2 0,3 8 sine", "3 1.2 0.3 8 \"sine\"", "three 1.2 0.3 8 sine", "3 1.2e0 0.3 8 sine", "3 1.2 0.3 -8 sine", "0.61 0.23 0.76 0.56" })
+                "3 1.2 0.3 8 \"sine\"", "three 1.2 0.3 8 sine", "3 1.2e0 0.3 8 sine", "3 1.2 0.3 -8 sine", "0.61 0.23 0.76 0.56" })
                 Eq(null, AweFx(bad, true), "chorus: " + bad);
             // the reverb: room (0-1, DOSBox Staging 0.82.2 refuses more) damping (0-1) width (0-100) level (0-1)
             Eq("0.61 0.23 0.76 0.56", AweFx("0.61 0.23 0.76 0.56", false), "DOSBox's own reverb given as values");
             Eq("0 0 0 0", AweFx("0 0.0 .0 0.", false), "the lowest of each");
             Eq("1 1 100 1", AweFx("1 1.0 100 1.000", false), "the highest of each");
             foreach (string bad in new[] { "1.000001 0.23 0.76 0.56", "1.2 0.23 0.76 0.56", "0.61 1.000001 0.76 0.56", "0.61 0.23 100.000001 0.56",
-                "0.61 0.23 0.76 1.000001", "0.61 0.23 0.76", "0.61 0.23 0.76 0.56 sine", "0,61 0,23 0,76 0,56", "0.61 0.23 0.76 -0.56",
+                "0.61 0.23 0.76 1.000001", "0.61 0.23 0.76", "0.61 0.23 0.76 0.56 sine", "0.61 0.23 0.76 -0.56",
                 "0.61 0.23 0.76 1e-1", "0.61 0.23 0.76 .", "3 1.2 0.3 8 sine" })
+                Eq(null, AweFx(bad, false), "reverb: " + bad);
+            // a decimal comma (the French and German way) is the point it stands for: 1,2 is 1.2, never 12 and never refused
+            Eq("3 1.2 0.3 8.5 sine", AweFx("3 1,2 0,3 8,5 sine", true), "chorus with decimal commas");
+            Eq("99 10 5 21 triangle", AweFx("99 10,0 5,000 21 TRIANGLE", true), "chorus: the highest of each (5,000 is 5)");
+            Eq("0.61 0.23 0.76 0.56", AweFx("0,61 0,23 0,76 0,56", false), "reverb with decimal commas");
+            Eq("0.5 0.25 50 1", AweFx("\",5 0,250 50,0 1\"", false), "reverb: commas, quotes, zeros");
+            Eq("3 1.2 0.3 8 sine", AweFx("3 1,2 0.3 8 sine", true), "a comma and a point in the same line");
+            // nothing else comes with it: the same ranges, whole voices, one separator per number, no values listed with commas
+            foreach (string bad in new[] { "3,0 1,2 0,3 8 sine", "3 10,5 0,3 8 sine", "3 1,2 0,05 8 sine", "3 1,2 5,1 8 sine", "3 1,2 0,3 21,5 sine",
+                "3 1,2,5 0,3 8 sine", "3 1.2,5 0,3 8 sine", "3 1,2 0,3 8 sine,", "3 , 0,3 8 sine", "3,1.2,0.3,8,sine", "3;1,2;0,3;8;sine", "3 1 000,5 0,3 8 sine" })
+                Eq(null, AweFx(bad, true), "chorus: " + bad);
+            foreach (string bad in new[] { "1,2 0,23 0,76 0,56", "0,61 1,5 0,76 0,56", "0,61 0,23 100,5 0,56", "0,61 0,23 0,76 1,1", "0,61,5 0,23 0,76 0,56",
+                "0.61,5 0,23 0,76 0,56", "0,61 0,23 0,76 ,", "0,61,0,23,0,76,0,56", "0,61 0,23 0,76 -0,56" })
                 Eq(null, AweFx(bad, false), "reverb: " + bad);
             // what comes out is what goes in again: the ini and the conf never drift
             foreach (string v in new[] { "auto", "on", "off", "3 1.2 0.3 8 sine", "99 10 5 21 triangle", "7 0.5 2.25 0.125 triangle", "12 0.333333 0.1 20.5 sine" })
@@ -1394,9 +1407,13 @@ static partial class TNPlus
                     OptAweChorus = "5 2.5 0.75 12.5 TRIANGLE"; OptAweReverb = " 0.90 0.10 20 0.35 ";
                     Eq(AweConfHead(sf) + "fsynth_chorus = 5 2.5 0.75 12.5 triangle\r\nfsynth_reverb = 0.9 0.1 20 0.35\r\n", AweMusicConf(sf),
                         culture + ": decimal points, lower case");
-                    foreach (string bad in new[] { "3 1,2 0,3 8 sine", "100 1.2 0.3 8 sine", "loud", "", null })
+                    // decimal commas (an ini typed the French way): points in the file
+                    OptAweChorus = "6 2,5 0,75 12,5 sine"; OptAweReverb = "0,7 0,3 40 0,45";
+                    Eq(AweConfHead(sf) + "fsynth_chorus = 6 2.5 0.75 12.5 sine\r\nfsynth_reverb = 0.7 0.3 40 0.45\r\n", AweMusicConf(sf),
+                        culture + ": decimal commas written as points");
+                    foreach (string bad in new[] { "3 1,2,5 0,3 8 sine", "100 1.2 0.3 8 sine", "loud", "", null })
                     {
-                        OptAweChorus = bad; OptAweReverb = bad == null ? null : bad.Replace("3 1,2 0,3 8 sine", "0,61 0,23 0,76 0,56");
+                        OptAweChorus = bad; OptAweReverb = bad == null ? null : bad.Replace("3 1,2,5 0,3 8 sine", "0,61,5 0,23 0,76 0,56");
                         Eq(AweConfHead(sf) + "fsynth_chorus = off\r\nfsynth_reverb = auto\r\n", AweMusicConf(sf), culture + ": the defaults for " + Show(bad));
                     }
                 });
@@ -1431,11 +1448,16 @@ static partial class TNPlus
                 IniLoad();
                 LaunchKit.Said(() => r = PrepareAwe("TNOVA"));
                 Eq(head + "fsynth_chorus = 4 1.5 0.25 6.5 triangle\r\nfsynth_reverb = 0.9 0.1 20 0.35\r\n", File.ReadAllText(conf), "custom values in fr-FR");
-                // French decimals in the ini: refused, the defaults in the conf (DOSBox would read 1,5 as 1)
-                IniPut("music = AWE32", "awe32_chorus = 4 1,5 0,25 6,5 triangle", "awe32_reverb = 0,9 0,1 20 0,35", "game_dir = " + game);
-                IniLoad();
+                // French decimals in the ini: read as the points they stand for, and points in the conf (DOSBox would read 2,5 as 2)
+                IniPut("music = AWE32", "awe32_chorus = 6 2,5 0,75 12,5 sine", "awe32_reverb = 0,7 0,3 40 0,45", "game_dir = " + game);
+                Eq("", IniLoad().Trim(), "decimal commas in the ini: nothing refused");
                 LaunchKit.Said(() => r = PrepareAwe("TNOVA"));
-                Eq(head + "fsynth_chorus = off\r\nfsynth_reverb = auto\r\n", File.ReadAllText(conf), "decimal commas in the ini: the defaults");
+                Eq(head + "fsynth_chorus = 6 2.5 0.75 12.5 sine\r\nfsynth_reverb = 0.7 0.3 40 0.45\r\n", File.ReadAllText(conf), "decimal commas in the ini: points in the conf");
+                // what is not a number either way: refused, the defaults in the conf
+                IniPut("music = AWE32", "awe32_chorus = 6 2,5,0 0,75 12,5 sine", "awe32_reverb = 0,7 0,3 40 1,45", "game_dir = " + game);
+                Eq(2, IniCount(IniLoad(), "Ignored bad setting: "), "two separators in a number, a level above 1: refused");
+                LaunchKit.Said(() => r = PrepareAwe("TNOVA"));
+                Eq(head + "fsynth_chorus = off\r\nfsynth_reverb = auto\r\n", File.ReadAllText(conf), "refused values: the defaults");
             });
             // nothing but the soundfont and the conf written next to the tool, the game's files left alone
             Ok(File.Exists(Path.Combine(ExeDir, "TNPlus_awe32.sf2")), "the soundfont");

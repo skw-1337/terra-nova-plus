@@ -1313,8 +1313,9 @@ static partial class TNPlus
     // or its custom values, "voices level speed depth wave" for the chorus (voices a whole number, wave sine or triangle),
     // "room damping width level" for the reverb, each within the range DOSBox checks (0.82.2 refuses a room above 1).
     // Null when the value is none of these. DOSBox reads the numbers with a decimal point whatever the language of
-    // Windows, and quietly takes its own default for one it refuses: here they are plain digits read and written with a
-    // point too (never a French comma), the words in lower case as DOSBox compares them.
+    // Windows, and quietly takes its own default for one it refuses: here they are plain digits, always written with a
+    // point, the words in lower case as DOSBox compares them. A decimal comma typed in the ini (the French and German
+    // way) is read as the point it stands for, so that such a line is not dropped for the default.
     static readonly double[][] AWE_CHORUS_RANGE = { new[] { 0.0, 99 }, new[] { 0.0, 10 }, new[] { 0.1, 5 }, new[] { 0.0, 21 } };
     static readonly double[][] AWE_REVERB_RANGE = { new[] { 0.0, 1 }, new[] { 0.0, 1 }, new[] { 0.0, 100 }, new[] { 0.0, 1 } };
     static string AweFx(string value, bool chorus)
@@ -1328,10 +1329,10 @@ static partial class TNPlus
         string[] o = new string[t.Length];
         for (int i = 0; i < 4; i++)
         {
-            // digits, and a decimal point except for the number of voices: no sign, no exponent, no separator
+            // digits, and a decimal point (or comma) except for the number of voices: no sign, no exponent, no thousands
             System.Globalization.NumberStyles style = chorus && i == 0 ? System.Globalization.NumberStyles.None : System.Globalization.NumberStyles.AllowDecimalPoint;
             double d;
-            if (!double.TryParse(t[i], style, inv, out d) || !(d >= range[i][0] && d <= range[i][1])) return null;   // (NaN: refused too)
+            if (!double.TryParse(t[i].Replace(',', '.'), style, inv, out d) || !(d >= range[i][0] && d <= range[i][1])) return null;   // (NaN: refused too)
             o[i] = d.ToString("0.######", inv);
         }
         if (chorus)
