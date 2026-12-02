@@ -190,8 +190,10 @@ Patch sites in the game code are listed in the JSON, with the bytes before and a
   found and fixed by Callemann in [TNova Native](https://github.com/Murplugg/Terra-Nova-SFC-improved),
   ported to the DOSBox game in `tools/turret_fix.py`:
   - a shared "object to ignore" slot (word 0x4464B8) keeps the last object an impact trace hit, so a later
-    projectile ray with no source body could ignore that turret for good. The ray routine (0x2F074C) empties
-    the slot for projectile rays (return address 0x2D96DA, no source body) and puts it back afterwards;
+    projectile ray with no source body could ignore that turret for good. The ray routine (0x2F074C) puts the
+    projectile's own shooter there (word +6 of its record, as firing does at 0x2D9B94) for projectile rays
+    (return address 0x2D96DA, no source body) and puts the old value back afterwards. Up to TN+ 1.2.8 it
+    emptied the slot: a turret's line-of-fire test then hit the turret itself, and most turrets held fire;
   - the cell walk (0x2DA91D) skips a cell when the shot barely moves in XY, so a shot falling almost
     vertically never tested it: during a projectile ray, a segment that changes height now does;
   - the cylinder test (0x2DBAA0) rejects segments whose squared XY length is under 8 (16.16): short
