@@ -49,7 +49,7 @@ using System.Reflection;
 
 static partial class TNPlus
 {
-    const string VERSION = "1.2.3-coop6";
+    const string VERSION = "1.2.3-coop7";
     const string TITLE = "Terra Nova Plus";
 
     // ------------------------------------------------------------------ options (TNPlus.ini)
