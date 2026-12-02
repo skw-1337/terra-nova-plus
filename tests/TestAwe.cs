@@ -1392,8 +1392,8 @@ static partial class TNPlus
         {
             string sf = @"C:\Games\Terra Nova Plus\TNPlus_awe32.sf2";
             Eq("# Terra Nova Plus: AWE32 music (the game's FF.SBK bank) played by FluidSynth\r\n[midi]\r\nmididevice = fluidsynth\r\n" +
-                "[fluidsynth]\r\nsoundfont = C:\\Games\\Terra Nova Plus\\TNPlus_awe32.sf2\r\nfsynth_chorus = off\r\nfsynth_reverb = auto\r\n",
-                AweMusicConf(sf), "this build as it comes: no chorus, DOSBox's own reverb");
+                "[fluidsynth]\r\nsoundfont = C:\\Games\\Terra Nova Plus\\TNPlus_awe32.sf2\r\nfsynth_chorus = 3 1.2 0.3 0 sine\r\nfsynth_reverb = auto\r\n",
+                AweMusicConf(sf), "this build as it comes: the fixed chorus, DOSBox's own reverb");
             OptAweChorus = "auto";
             Eq(AweConfHead(sf) + "fsynth_chorus = auto\r\nfsynth_reverb = auto\r\n", AweMusicConf(sf), "awe32_chorus = auto: as DOSBox comes");
             OptAweChorus = "on"; OptAweReverb = "off";
@@ -1414,7 +1414,7 @@ static partial class TNPlus
                     foreach (string bad in new[] { "3 1,2,5 0,3 8 sine", "100 1.2 0.3 8 sine", "loud", "", null })
                     {
                         OptAweChorus = bad; OptAweReverb = bad == null ? null : bad.Replace("3 1,2,5 0,3 8 sine", "0,61,5 0,23 0,76 0,56");
-                        Eq(AweConfHead(sf) + "fsynth_chorus = off\r\nfsynth_reverb = auto\r\n", AweMusicConf(sf), culture + ": the defaults for " + Show(bad));
+                        Eq(AweConfHead(sf) + "fsynth_chorus = 3 1.2 0.3 0 sine\r\nfsynth_reverb = auto\r\n", AweMusicConf(sf), culture + ": the defaults for " + Show(bad));
                     }
                 });
         }
@@ -1432,8 +1432,8 @@ static partial class TNPlus
             // no ini: the defaults of this build
             string r = null, said = LaunchKit.Said(() => r = PrepareAwe("TNOVA"));
             Eq(conf, r, "the music conf");
-            Eq(head + "fsynth_chorus = off\r\nfsynth_reverb = auto\r\n", File.ReadAllText(conf), "TNPlus_music.conf as this build comes");
-            Has(said, "AWE32: DOSBox's chorus off, reverb auto (awe32_chorus, awe32_reverb in TNPlus.ini)." + Environment.NewLine, "said");
+            Eq(head + "fsynth_chorus = 3 1.2 0.3 0 sine\r\nfsynth_reverb = auto\r\n", File.ReadAllText(conf), "TNPlus_music.conf as this build comes");
+            Has(said, "AWE32: DOSBox's chorus 3 1.2 0.3 0 sine, reverb auto (awe32_chorus, awe32_reverb in TNPlus.ini)." + Environment.NewLine, "said");
             Eq((byte)'#', File.ReadAllBytes(conf)[0], "no byte order mark");
             // the ini says otherwise
             IniPut("music = AWE32", "awe32_chorus = AUTO", "awe32_reverb = Off", "game_dir = " + game);
@@ -1457,7 +1457,7 @@ static partial class TNPlus
                 IniPut("music = AWE32", "awe32_chorus = 6 2,5,0 0,75 12,5 sine", "awe32_reverb = 0,7 0,3 40 1,45", "game_dir = " + game);
                 Eq(2, IniCount(IniLoad(), "Ignored bad setting: "), "two separators in a number, a level above 1: refused");
                 LaunchKit.Said(() => r = PrepareAwe("TNOVA"));
-                Eq(head + "fsynth_chorus = off\r\nfsynth_reverb = auto\r\n", File.ReadAllText(conf), "refused values: the defaults");
+                Eq(head + "fsynth_chorus = 3 1.2 0.3 0 sine\r\nfsynth_reverb = auto\r\n", File.ReadAllText(conf), "refused values: the defaults");
             });
             // nothing but the soundfont and the conf written next to the tool, the game's files left alone
             Ok(File.Exists(Path.Combine(ExeDir, "TNPlus_awe32.sf2")), "the soundfont");
