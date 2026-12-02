@@ -1,10 +1,13 @@
 # Shots through turrets (original bugs), ported to the DOSBox game from TNova Native (Callemann,
 # engine/features/projectiles.py, MIT): three separate causes, three small changes.
-#  1. Stale exclusion. The ray routine (EN 0x2F074C) skips the object in a shared slot (word EN 0x4464B8); impact
-#     tracing leaves its last object there, so a later projectile sweep with no source body could ignore a turret
-#     it had hit before, for good. For projectile sweeps (return address EN 0x2D96DA) with no source body (third
-#     stack argument 0) the slot is emptied for that call and put back afterwards. The call is also flagged as a
-#     projectile ray (PROJ) for part 2.
+#  1. Stale exclusion. The ray routine (EN 0x2F074C) skips the object in a shared slot (word EN 0x4464B8). Firing
+#     puts the shooter there (EN 0x2D9B94) so that a shot never hits its own shooter, but the slot keeps whatever was
+#     traced last, so a later projectile sweep with no source body could ignore a turret it had hit before, for good.
+#     For projectile sweeps (return address EN 0x2D96DA) with no source body (third stack argument 0) the slot holds
+#     the sweep's own shooter for that call (word +6 of the projectile's record, which the caller keeps in ebp) and
+#     is put back afterwards. The call is also flagged as a projectile ray (PROJ) for part 2. (Up to TN+ 1.2.8 the
+#     slot was emptied instead: a turret's line-of-fire test, which starts inside its own cylinder, then hit the
+#     turret itself, and most turrets held their fire, e.g. in the second training mission.)
 #  2. Vertical travel. The cell walk (EN 0x2DA91D) skips a terrain cell when the XY travel is tiny, so a shot falling
 #     on a turret almost vertically was never tested. During a projectile ray, a segment that changes height
 #     (EN 0x446778 != 0x446748) now looks at its cell.
@@ -13,7 +16,7 @@
 #     (x87 here; the native build uses SSE2, which DOSBox does not emulate): inside the XY circle and under the top
 #     plane (solid top, open bottom), earliest fraction in [0, 1]. The FPU state is saved and restored.
 #   python turret_fix.py            prints the pieces for EN and FR (address, old, new)
-#   python turret_fix.py test       checks part 3 against a reference in an emulator (Unicorn)
+#   python turret_fix.py test       checks parts 1 and 3 in an emulator (Unicorn), part 3 against a reference
 import struct, sys
 from keystone import Ks, KS_ARCH_X86, KS_MODE_32
 
@@ -45,10 +48,11 @@ RAY_SRC = '''
     cmp dword ptr [ebp+16], 0
     jne go
     push ecx
-    movzx ecx, word ptr [{EXCL}]
+    mov ecx, [ebp]
+    movzx ecx, word ptr [ecx+6]
+    xchg cx, word ptr [{EXCL}]
     mov [ebp-8], ecx
     pop ecx
-    mov word ptr [{EXCL}], 0
 go:
     {COUNT_RAY}
     mov dword ptr [{PROJ}], 1
@@ -398,6 +402,76 @@ def test(n=5000):
     return bad == 0 and longbad == 0
 
 
+# ---------------------------------------------------------------- test of part 1 (the slot during a projectile sweep)
+def test_ray():
+    """a projectile sweep with no source body runs with its own shooter in the slot, put back afterwards; with a source
+    body, or called from elsewhere, the slot is left alone; registers, return value and stack go through unchanged"""
+    from unicorn import Uc, UC_ARCH_X86, UC_MODE_32
+    from unicorn.x86_const import UC_X86_REG_EAX, UC_X86_REG_EBX, UC_X86_REG_ECX, UC_X86_REG_EDX, UC_X86_REG_ESP, \
+        UC_X86_REG_ESI, UC_X86_REG_EDI, UC_X86_REG_EBP
+    REG = dict(EAX=UC_X86_REG_EAX, EBX=UC_X86_REG_EBX, ECX=UC_X86_REG_ECX, EDX=UC_X86_REG_EDX, ESI=UC_X86_REG_ESI,
+               EDI=UC_X86_REG_EDI, EBP=UC_X86_REG_EBP)
+    REC, SEEN, SP = 0x600200, 0x600400, 0x608000         # the projectile's record (the caller's ebp), what the ray saw
+    ok = bad = 0
+    for lang in ('EN', 'FR'):
+        L = LANG[lang]; pieces, at = build(lang)
+        mu = Uc(UC_ARCH_X86, UC_MODE_32)
+        mu.mem_map(0x2D0000, 0x30000); mu.mem_map(0x440000, 0x30000); mu.mem_map(0x600000, 0x10000)
+        for a, o, nw in pieces[:5]: mu.mem_write(a, nw)  # the code, then the ray's hook
+        # the original ray routine after its first 5 bytes: notes its register arguments, the slot and the flag, returns
+        # a value with ecx changed, pops its 7 arguments
+        mu.mem_write(L['RAY'] + 5, asm('''
+            mov dword ptr [{S0}], eax
+            mov dword ptr [{S4}], edx
+            mov dword ptr [{S8}], ebx
+            mov dword ptr [{S12}], ecx
+            mov ax, word ptr [{EXCL}]
+            mov word ptr [{S16}], ax
+            mov eax, dword ptr [{PROJ}]
+            mov dword ptr [{S20}], eax
+            mov eax, 0x12345678
+            mov ecx, 0x0badbeef
+            pop ebp
+            pop edi
+            pop esi
+            ret 28'''.format(S0=SEEN, S4=SEEN + 4, S8=SEEN + 8, S12=SEEN + 12, S16=SEEN + 16, S20=SEEN + 20,
+                             EXCL=L['EXCL'], PROJ=PROJ), L['RAY'] + 5))
+        for sweep in (True, False):
+            for body in (0, 0x2A):
+                for stale, shooter in ((0x0123, 0x0008), (0, 0x00FF), (0xFFFF, 0x0001)):
+                    site = L['RET'] - 5 if sweep else 0x2D0100      # the sweep's own call, or another caller
+                    mu.mem_write(site, asm('call %d' % L['RAY'], site) + b'\xf4')
+                    mu.mem_write(L['EXCL'], struct.pack('<HH', stale, 0x5555))
+                    mu.mem_write(PROJ, struct.pack('<I', 7))
+                    mu.mem_write(REC, bytes(30)); mu.mem_write(REC + 6, struct.pack('<H', shooter))
+                    mu.mem_write(SP, struct.pack('<7I', 0x1000, 0x640000, body, body, 0x600300, 0x600310, 0x600320))
+                    regs = dict(EAX=0x6002F0, EDX=0x6002E0, EBX=0x640000, ECX=0x10000, ESI=0x51515151, EDI=0xD1D1D1D1,
+                                EBP=REC)
+                    for nm, v in regs.items(): mu.reg_write(REG[nm], v)
+                    mu.reg_write(UC_X86_REG_ESP, SP)
+                    mu.mem_write(SEEN, bytes(24))
+                    try:
+                        mu.emu_start(site, site + 5, count=2000)
+                    except Exception as e:
+                        print('ERREUR', lang, e)
+                    seen = struct.unpack('<4IH2xI', mu.mem_read(SEEN, 24))
+                    slot, nxt = struct.unpack('<HH', mu.mem_read(L['EXCL'], 4))
+                    want = shooter if sweep and body == 0 else stale
+                    good = (seen[:4] == (regs['EAX'], regs['EDX'], regs['EBX'], regs['ECX']) and seen[4] == want
+                            and seen[5] == (1 if sweep else 7) and (slot, nxt) == (stale, 0x5555)
+                            and struct.unpack('<I', mu.mem_read(PROJ, 4))[0] == 7
+                            and mu.reg_read(UC_X86_REG_EAX) == 0x12345678 and mu.reg_read(UC_X86_REG_ECX) == 0x0badbeef
+                            and all(mu.reg_read(REG[nm]) == regs[nm] for nm in ('EBX', 'EDX', 'ESI', 'EDI', 'EBP'))
+                            and mu.reg_read(UC_X86_REG_ESP) == SP + 28)
+                    if good: ok += 1
+                    else:
+                        bad += 1
+                        print('ECART', lang, 'balayage' if sweep else 'autre appel', 'corps %#x' % body,
+                              'case %#x tireur %#x' % (stale, shooter), 'vu', [hex(v) for v in seen], 'case apres %#x' % slot)
+    print('rayons des projectiles : %d justes, %d faux' % (ok, bad))
+    return bad == 0
+
+
 def export_cs():
     """src/TNPlusTurret.cs: the pieces for English (0) and French (1), zones first, hooks last"""
     out = ['// Generated by tools/turret_fix.py (python turret_fix.py cs > ../src/TNPlusTurret.cs): do not edit.',
@@ -417,7 +491,8 @@ def export_cs():
 
 if __name__ == '__main__':
     if len(sys.argv) > 1 and sys.argv[1] == 'test':
-        sys.exit(0 if test() else 1)
+        ray_ok = test_ray()
+        sys.exit(0 if test() and ray_ok else 1)
     if len(sys.argv) > 1 and sys.argv[1] == 'cs':
         sys.stdout.write(export_cs()); sys.exit(0)
     for lang in ('EN', 'FR'):
