@@ -77,8 +77,11 @@ static partial class TNPlus
         "the game's own AWE32 bank by Eric Brosius (FF.SBK) with the AWE32 ROM samples, played by DOSBox" };
     static bool OptAweExact = false;                // AWE32: the bank as the card played it, nothing completed or tuned (see AweBank.cs)
     // AWE32: the chorus and the reverb DOSBox's FluidSynth adds to the bank (ini awe32_chorus / awe32_reverb, see AweFx):
-    // "auto", "on", "off" or DOSBox's custom values. Test build: the chorus off, to hear the bank without DOSBox's chorus
-    const string AWE_CHORUS = "off", AWE_REVERB = "auto";
+    // "auto", "on", "off" or DOSBox's custom values. DOSBox's own chorus (a sine at 0.3 Hz) sticks in its FluidSynth 2.3.5 and comes out
+    // reversed between left and right, far too loud on the instruments the game's bank sends to it (the combat lead: +12 dB).
+    // The default keeps the level the bank counts on, without movement (depth 0): nothing reversed. Checked against a
+    // capture of a real AWE32 and in the game itself (December 2026)
+    const string AWE_CHORUS = "3 1.2 0.3 0 sine", AWE_REVERB = "auto";
     static string OptAweChorus = AWE_CHORUS, OptAweReverb = AWE_REVERB;
     static int LaunchTarget = 0;                    // 0 game, 1 demo 1, 2 demo 2
     static readonly string[] TARGET_NAMES = { "GAME", "DEMO 1", "DEMO 2" };

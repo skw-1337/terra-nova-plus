@@ -17,7 +17,7 @@ static partial class TNPlus
         static readonly string[] IniDefaults = {
             "display = HD", "launch = GAME", "freelook = 1", "noclip = 0", "shift_run = 0", "view_distance = FAR", "terrain_detail = SHARPER",
             "terrain_fps = 60", "widescreen = 3", "wide_hud = 1", "wide_menus = 0", "fps_counter = 1", "speed_fixes = 1", "small_views = 1",
-            "update_check = 1", "stereo_fix = 0", "scaling = SHARP", "music = ROLAND", "awe32_exact = 0", "awe32_chorus = off",
+            "update_check = 1", "stereo_fix = 0", "scaling = SHARP", "music = ROLAND", "awe32_exact = 0", "awe32_chorus = 3 1.2 0.3 0 sine",
             "awe32_reverb = auto", "hit_fix = 1", "phys_fix = 1",
             "thick_smoke = 0", "sky_pictures = 1", "field_of_view = GAME", "object_distance = MAX", "edge_objects = 1",
             "sensitivity_x = 12", "sensitivity_y = 8", "invert_y = 0", "noclip_speed = 15", "cpu_cycles = 1800000",
@@ -901,12 +901,12 @@ static partial class TNPlus
         // ---------------------------------------------------------------- AWE32: DOSBox's chorus and reverb (awe32_chorus, awe32_reverb)
         [Test] static void Ini_AweFx_DefaultsAndTheirComments()
         {
-            Eq("off", AWE_CHORUS, "the default of this build: no chorus"); Eq("auto", AWE_REVERB, "the default: DOSBox's own reverb");
-            Eq("off", OptAweChorus, "at start-up"); Eq("auto", OptAweReverb, "at start-up");
+            Eq("3 1.2 0.3 0 sine", AWE_CHORUS, "the default: a fixed chorus, nothing reversed"); Eq("auto", AWE_REVERB, "the default: DOSBox's own reverb");
+            Eq("3 1.2 0.3 0 sine", OptAweChorus, "at start-up"); Eq("auto", OptAweReverb, "at start-up");
             SaveSettings();
             Has(File.ReadAllText(IniPath), "\r\nawe32_exact = 0\r\n" +
                 "; AWE32: DOSBox's chorus on the music: auto, on, off, or 5 values: voices (0-99) level (0-10) speed (0.1-5) depth (0-21) sine|triangle\r\n" +
-                "awe32_chorus = off\r\n" +
+                "awe32_chorus = 3 1.2 0.3 0 sine\r\n" +
                 "; AWE32: DOSBox's reverb on the music: auto, on, off, or 4 values: room (0-1) damping (0-1) width (0-100) level (0-1)\r\n" +
                 "awe32_reverb = auto\r\n; 1 = projectiles hit", "the two lines after awe32_exact, one comment line each");
         }
@@ -969,7 +969,7 @@ static partial class TNPlus
                 string said = IniLoad();
                 Has(said, "Ignored bad setting: " + ("awe32_chorus = " + bad).Trim() + Environment.NewLine, "message for awe32_chorus = " + bad);
                 Eq(1, IniCount(said, "Ignored bad setting: "), "awe32_chorus = " + bad + ": one message");
-                Eq("off", OptAweChorus, "awe32_chorus = " + bad + ": the default (not what it was before)");
+                Eq("3 1.2 0.3 0 sine", OptAweChorus, "awe32_chorus = " + bad + ": the default (not what it was before)");
                 Eq("on", OptAweReverb, "awe32_chorus = " + bad + ": the line after it read");
             }
             foreach (string bad in reverb)
@@ -985,14 +985,14 @@ static partial class TNPlus
             // the last line decides, a bad one too
             IniPut("awe32_chorus = on", "awe32_chorus = loud", "awe32_reverb = junk", "awe32_reverb = off");
             string twice = IniLoad();
-            Eq("off", OptAweChorus, "a good line then a bad one: the default"); Eq("off", OptAweReverb, "a bad line then a good one: the good one");
+            Eq("3 1.2 0.3 0 sine", OptAweChorus, "a good line then a bad one: the default"); Eq("off", OptAweReverb, "a bad line then a good one: the good one");
             Eq(2, IniCount(twice, "Ignored bad setting: "), "one message per bad line");
             // nothing bad is ever written back, whatever the option holds
             foreach (string held in new[] { "loud", "3 1,2,5 0,3 8 sine", "", null })
             {
                 OptAweChorus = held; OptAweReverb = held;
                 SaveSettings();
-                Eq("off", IniSavedValue("awe32_chorus"), "the option holding " + Show(held) + ": the default written");
+                Eq("3 1.2 0.3 0 sine", IniSavedValue("awe32_chorus"), "the option holding " + Show(held) + ": the default written");
                 Eq("auto", IniSavedValue("awe32_reverb"), "the option holding " + Show(held) + ": the default written");
             }
         }
@@ -1035,7 +1035,7 @@ static partial class TNPlus
                     IniPut("awe32_chorus = 4 1.250,5 0,3 8,5 sine", "awe32_reverb = 0,7 0.230,5 0,76 0,5");
                     said = IniLoad();
                     Eq(2, IniCount(said, "Ignored bad setting: "), culture + ": a point and a comma in one number refused");
-                    Eq("off", OptAweChorus, culture + ": the default chorus"); Eq("auto", OptAweReverb, culture + ": the default reverb");
+                    Eq("3 1.2 0.3 0 sine", OptAweChorus, culture + ": the default chorus"); Eq("auto", OptAweReverb, culture + ": the default reverb");
                 });
         }
 
