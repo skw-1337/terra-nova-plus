@@ -86,6 +86,7 @@ static partial class TNPlus
     static int LaunchTarget = 0;                    // 0 game, 1 demo 1, 2 demo 2
     static readonly string[] TARGET_NAMES = { "GAME", "DEMO 1", "DEMO 2" };
     static readonly string[] TARGET_DIRS = { "TNOVA", "TNDEMO1", "TNDEMO2" };
+    static bool OptEditionMenu = false;             // ini edition_menu: the full game through the edition's own DOS menu (TNOVA.BAT)
     static int OptDetail = 2;                       // terrain detail: 0 GAME, 1 SHARP, 2 SHARPER
     static int SensX = 12, SensY = 8;               // heading / pitch units per mouse count
     static bool InvertY = false, Sound = true;
@@ -1463,7 +1464,8 @@ static partial class TNPlus
     }
 
     // DOSBox [autoexec] for the chosen target: the game keeps the edition's own launch file, with the stereo
-    // fix inserted before the game starts (an [autoexec] in a later -conf would only run after EXIT).
+    // fix inserted before the game starts (an [autoexec] in a later -conf would only run after EXIT) and the game
+    // started in place of the edition's menu (SkipEditionMenu).
     // The editions ship DOSBox with few CPU cycles (Steam: 115000) and the game is CPU bound in the emulator, HD
     // even more (measured on the same mission in HD: 14.5 fps at 115000 cycles, 36.5 at 300000). The launch
     // conf imposes cpu_cycles unless the setting is 0, with cpu_throttle: some views cost the host far more per
@@ -1486,6 +1488,19 @@ static partial class TNPlus
         catch { }
         if (cur != CpuCycles.ToString()) Console.WriteLine("DOSBox CPU cycles: " + CpuCycles + " (the game's own config says " + cur + "; cpu_cycles in TNPlus.ini, 0 = leave it)");
         return "[cpu]\r\ncpu_cycles = " + CpuCycles + "\r\ncpu_cycles_protected = auto\r\ncpu_throttle = true\r\n";
+    }
+
+    // The digital editions (Steam, GOG) start the full game through a DOS menu of their own, TNOVA.BAT at the game root:
+    // it waits for a key (1 = play) and comes back when the game is left (Q closes DOSBox). Its option 1 does
+    // CD ..\TNOVA from the root, CLS, CALL TN.BAT and sets nothing else: the same in place of the menu's line starts
+    // the game on its own, and the edition's EXIT then closes DOSBox when the game is left. Another layout (no such
+    // line, no TNOVA\TN.BAT on the C: the edition mounts) is left as it is. edition_menu = 1 keeps the menu.
+    static string SkipEditionMenu(string text, string db)
+    {
+        int i = text.IndexOf("[autoexec]", StringComparison.OrdinalIgnoreCase);
+        if (i < 0 || !File.Exists(Path.Combine(db, "..", "TNOVA", "TN.BAT"))) return text;
+        return text.Substring(0, i) +
+            Regex.Replace(text.Substring(i), @"(?im)^[ \t]*CALL[ \t]+TNOVA\.BAT[ \t]*(?=\r?$)", "CD \\TNOVA\r\nCALL TN.BAT");
     }
 
     static string WriteLaunchConf(string db, int target)
@@ -1512,6 +1527,7 @@ static partial class TNPlus
             // and straight into the game: the Steam edition's menu (TNOVA.BAT, choice) never started it over the overlay
             if (coopExeReady)
                 text = Regex.Replace(text, @"(?im)^[ \t]*CALL[ \t]+TNOVA\.BAT[ \t]*(?=\r?$)","CD \\TNOVA\r\nCALL TN.BAT");
+            if (!OptEditionMenu) text = SkipEditionMenu(text, db);
         }
         else
             text = "# Terra Nova Plus: " + TARGET_NAMES[target] + "\r\n[autoexec]\r\n" + mixer +
@@ -1598,6 +1614,7 @@ static partial class TNPlus
         if (!OptWide) launchedTrue = false;
         launchedDemo = demo;
         Console.WriteLine((demo ? TARGET_NAMES[LaunchTarget] : "Game") + " started" + (OptWide ? " in widescreen 16:9." : "."));
+        if (!demo && OptEditionMenu) Console.WriteLine("edition_menu = 1: the edition's DOS menu comes first, press 1 there to play.");
         return true;
     }
 
@@ -1699,7 +1716,7 @@ static partial class TNPlus
                     hitFixState = 0; physFixState = 0; smokeState = 0; skyFixState = 0; droneFixState = 0; skyPicState = 0; uiFixState = 0; zoomFixState = 0; turretFixState = 0; descrFixState = 0; ashfordState = 0; fillerFixState = 0; irFixState = 0; viewFixState = 0; affineState = 0; smallState = 0; objState = 0; objWritten = null; smoothState = 0; fovState = 0;
                     keysState = 0; keysActive = false;
                     hdEarly = 0; menuState = 0; menuTries = 0; fovSince = DateTime.MinValue;
-                    if (hdState == 1 || launched == null) hdState = 0;   // game left (back to the GOG launcher too):
+                    if (hdState == 1 || launched == null) hdState = 0;   // game left (back to the edition's menu too, edition_menu = 1):
                                                                           // new attempt when it starts again
                     bool early = EarlyMenus(now);                        // true 16:9 menus: before the game's first screen
                     if (!early && now - lastAttach > 2) { lastAttach = now; TryAttach(); }
@@ -3308,6 +3325,7 @@ static partial class TNPlus
                     case "force_320x400": oldForce = v != "0"; oldDisplay = true; break;
                     case "display": Display = Math.Max(0, Array.IndexOf(DISPLAY_NAMES, v.ToUpperInvariant())); haveDisplay = true; break;
                     case "launch": LaunchTarget = Math.Max(0, Array.IndexOf(TARGET_NAMES, v.ToUpperInvariant())); break;
+                    case "edition_menu": OptEditionMenu = v != "0"; break;
                     case "widescreen": SetWideMode(v == "3" ? 3 : v == "2" || v.ToUpperInvariant() == "TRUE" ? 2 : v == "0" ? 0 : 1); break;
                     case "stereo_fix": OptStereoFix = v != "0"; break;
                     case "scaling": OptScaling = Math.Max(0, Array.IndexOf(SCALING_NAMES, v.ToUpperInvariant())); break;
@@ -3384,6 +3402,7 @@ static partial class TNPlus
                 "; Terra Nova Plus settings (the menu at start-up edits the first part)\r\n" +
                 "; ORIGINAL, 320X400 or HD (640x400, 848x480 with widescreen = 2, 1280x720 with widescreen = 3; falls back to 320x400 where it is not available)\r\ndisplay = " + DISPLAY_NAMES[Display] + "\r\n" +
                 "; GAME, DEMO 1 or DEMO 2\r\nlaunch = " + TARGET_NAMES[LaunchTarget] + "\r\n" +
+                "; full game: 0 = straight into the game (DOSBox closes when you leave it), 1 = through the edition's own DOS menu (press 1 to play)\r\nedition_menu = " + (OptEditionMenu ? 1 : 0) + "\r\n" +
                 "freelook = " + (OptFreelook ? 1 : 0) + "\r\n" +
                 "noclip = " + (OptNoclip ? 1 : 0) + "\r\n" +
                 "; Shift + a move key: 0 = the game's Bound (a leap every four strides), 1 = a run at about the same pace, no leap\r\nshift_run = " + (OptRun ? 1 : 0) + "\r\n" +

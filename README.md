@@ -213,6 +213,7 @@ The game folder is detected automatically (**GOG** registry and **Steam** librar
 | `stereo_fix` | `0` | `1` = swap the Sound Blaster stereo back in DOSBox |
 | `scaling` | `SHARP` | `SHARP` (OpenGL, sharp shader: pixels of equal size) or `GAME'S OWN` |
 | `launch` | `GAME` | `GAME`, `DEMO 1` or `DEMO 2` |
+| `edition_menu` | `0` | full game: `0` = straight into the game, DOSBox closes when you leave it; `1` = through the Steam / GOG edition's own DOS menu (press 1 to play) |
 | `sound` | `1` | `0` = no beeps |
 | `game_dir` | *(auto)* | game folder, if auto-detection does not find it |
 

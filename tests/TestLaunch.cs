@@ -24,6 +24,12 @@ static partial class TNPlus
             internal const string STOCK = "[autoexec]\r\n# Lines in this section will be run at startup.\r\n@echo off\r\n" +
                 "mount C \"..\"\r\nC:\r\ncd TNOVA\r\ncall TN.BAT\r\nexit\r\n";
             internal const string TNCFG = "digi_num 7\r\ndigi_io 544\r\nmidi_num 3\r\nmidi_io 544\r\n";
+            // the launch file of the digital editions (Steam's text, no line end after EXIT: the edition's DOS menu),
+            // and the same going straight into the game
+            internal const string MENU = "[autoexec]\r\nmount C \"..\"\r\nimgmount D \"..\\_ISO\\TNF108.ISO\" -t iso -fs iso\r\nC:\r\nCLS\r\n" +
+                "CALL TNOVA.BAT\r\nEXIT";
+            internal const string DIRECT = "[autoexec]\r\nmount C \"..\"\r\nimgmount D \"..\\_ISO\\TNF108.ISO\" -t iso -fs iso\r\nC:\r\nCLS\r\n" +
+                "CD \\TNOVA\r\nCALL TN.BAT\r\nEXIT";
 
             // an install in ExeDir\game (_DOSBOX with an empty dosbox-staging.exe and the configs given, TNOVA\TN.CFG),
             // GameDir set to it; returns its _DOSBOX folder
@@ -39,6 +45,15 @@ static partial class TNPlus
             }
 
             internal static string Game() { return Game(EDITION, STOCK); }
+
+            // an edition with its DOS menu: the launch file calls TNOVA.BAT, the game's TN.BAT is in TNOVA
+            internal static string MenuGame(string stock)
+            {
+                string db = Game(EDITION, stock);
+                PutFile(Path.Combine(GameDir, "TNOVA.BAT"), "@ECHO OFF\r\n");
+                PutFile(Path.Combine(GameDir, "TNOVA", "TN.BAT"), "@echo off\r\n");
+                return db;
+            }
 
             // the edition's config with this mapperfile (an absolute path: the %LOCALAPPDATA% fallback never decides)
             internal static void UseMap(string db, string map)
@@ -559,6 +574,92 @@ static partial class TNPlus
             WriteLaunchConf(db, 0);
             EqList(new[] { "[autoexec]", "@echo off", "REM EXIT", "REM EXIT", "EXITING", "echo EXIT now", "REM EXIT", "call TN.BAT", "REM EXIT" },
                 LaunchKit.Lines(File.ReadAllText(LaunchKit.ConfPath)), "keep_dos: every line that is only EXIT (any case, spaces) becomes REM EXIT");
+        }
+
+        // ---------------------------------------------------------------- the launch conf: the edition's DOS menu
+        [Test] static void Launch_Conf_EditionMenu_StraightIntoTheGame()
+        {
+            string db = LaunchKit.MenuGame(LaunchKit.MENU);
+            OptScaling = 0; CpuCycles = 0;
+            WriteLaunchConf(db, 0);
+            Eq(LaunchKit.DIRECT, File.ReadAllText(LaunchKit.ConfPath),
+                "the menu's line replaced by what its option 1 does (CD \\TNOVA, CALL TN.BAT), the rest of the edition's text as it is");
+            OptStereoFix = true;
+            WriteLaunchConf(db, 0);
+            Eq(LaunchKit.DIRECT.Replace("[autoexec]\r\n", "[autoexec]\r\n" + LaunchKit.MIXER), File.ReadAllText(LaunchKit.ConfPath),
+                "with the stereo fix after [autoexec]");
+            OptKeepDos = true;
+            WriteLaunchConf(db, 0);
+            EqList(new[] { "[autoexec]", "mixer sb reverse /noshow", "mount C \"..\"", "imgmount D \"..\\_ISO\\TNF108.ISO\" -t iso -fs iso", "C:", "CLS",
+                "CD \\TNOVA", "CALL TN.BAT", "REM EXIT" }, LaunchKit.Lines(File.ReadAllText(LaunchKit.ConfPath)), "keep_dos: the DOS prompt stays after the game");
+            OptKeepDos = false; OptStereoFix = false; OptScaling = 1; CpuCycles = 1800000;
+            LaunchKit.Said(() => WriteLaunchConf(db, 0));
+            Eq(LaunchKit.CPU + LaunchKit.SHARP + LaunchKit.DIRECT, File.ReadAllText(LaunchKit.ConfPath), "after TN+'s own sections");
+        }
+
+        [Test] static void Launch_Conf_EditionMenu_KeptWithTheKey()
+        {
+            string db = LaunchKit.MenuGame(LaunchKit.MENU);
+            OptScaling = 0; CpuCycles = 0;
+            OptEditionMenu = true;
+            WriteLaunchConf(db, 0);
+            Eq(LaunchKit.MENU, File.ReadAllText(LaunchKit.ConfPath), "edition_menu = 1: the edition's launch file as it is");
+            OptStereoFix = true;
+            WriteLaunchConf(db, 0);
+            Eq(LaunchKit.MENU.Replace("[autoexec]\r\n", "[autoexec]\r\n" + LaunchKit.MIXER), File.ReadAllText(LaunchKit.ConfPath),
+                "edition_menu = 1 with the stereo fix");
+            OptStereoFix = false; OptEditionMenu = false;
+            WriteLaunchConf(db, 0);
+            Eq(LaunchKit.DIRECT, File.ReadAllText(LaunchKit.ConfPath), "edition_menu = 0 again: straight into the game");
+        }
+
+        [Test] static void Launch_Conf_EditionMenu_LineForms()
+        {
+            OptScaling = 0; CpuCycles = 0;
+            string db = LaunchKit.MenuGame("# CALL TNOVA.BAT\nCALL TNOVA.BAT\n[AutoExec]\nc:\n \t call \t tnova.bat \t\nexit\n");
+            WriteLaunchConf(db, 0);
+            EqList(new[] { "# CALL TNOVA.BAT", "CALL TNOVA.BAT", "[AutoExec]", "c:", "CD \\TNOVA", "CALL TN.BAT", "exit" },
+                LaunchKit.Lines(File.ReadAllText(LaunchKit.ConfPath)), "any case, spaces and tabs, LF line ends; only after [autoexec]");
+            PutFile(Path.Combine(db, "dosbox_terranova_windows_launch.conf"), "[autoexec]\r\nCall Tnova.Bat");
+            WriteLaunchConf(db, 0);
+            Eq("[autoexec]\r\nCD \\TNOVA\r\nCALL TN.BAT", File.ReadAllText(LaunchKit.ConfPath), "the last line, without a line end");
+            string other = "[autoexec]\r\nREM CALL TNOVA.BAT\r\necho CALL TNOVA.BAT\r\nCALL TNOVA.BAT 1\r\nCALL TNOVA.BATCH\r\nCALL TNOVA\r\n" +
+                "CALL XTNOVA.BAT\r\nTNOVA.BAT\r\nEXIT\r\n";
+            PutFile(Path.Combine(db, "dosbox_terranova_windows_launch.conf"), other);
+            WriteLaunchConf(db, 0);
+            Eq(other, File.ReadAllText(LaunchKit.ConfPath), "lines that are not exactly CALL TNOVA.BAT: nothing changed");
+        }
+
+        [Test] static void Launch_Conf_EditionMenu_OtherLayoutsLeftAlone()
+        {
+            OptScaling = 0; CpuCycles = 0;
+            string db = LaunchKit.MenuGame(LaunchKit.STOCK);
+            WriteLaunchConf(db, 0);
+            Eq(LaunchKit.STOCK, File.ReadAllText(LaunchKit.ConfPath), "a launch file without the menu's line: as it is");
+            PutFile(Path.Combine(db, "dosbox_terranova_windows_launch.conf"), "[sdl]\r\nfullscreen = true\r\nCALL TNOVA.BAT\r\n");
+            WriteLaunchConf(db, 0);
+            Eq("[sdl]\r\nfullscreen = true\r\nCALL TNOVA.BAT\r\n", File.ReadAllText(LaunchKit.ConfPath), "no [autoexec]: as it is");
+            PutFile(Path.Combine(db, "dosbox_terranova_windows_launch.conf"), LaunchKit.MENU);
+            File.Delete(Path.Combine(GameDir, "TNOVA", "TN.BAT"));
+            WriteLaunchConf(db, 0);
+            Eq(LaunchKit.MENU, File.ReadAllText(LaunchKit.ConfPath), "no TNOVA\\TN.BAT in the game folder: the edition's menu kept");
+            PutFile(Path.Combine(GameDir, "TNOVA", "TN.BAT"), "@echo off\r\n");
+            WriteLaunchConf(db, 0);
+            Eq(LaunchKit.DIRECT, File.ReadAllText(LaunchKit.ConfPath), "TN.BAT back: straight into the game");
+        }
+
+        [Test] static void Launch_Conf_EditionMenu_DemosUnchanged()
+        {
+            string db = LaunchKit.MenuGame(LaunchKit.MENU);
+            foreach (bool menu in new[] { false, true })
+                for (int t = 1; t <= 2; t++)
+                {
+                    OptEditionMenu = menu;
+                    LaunchKit.Said(() => WriteLaunchConf(db, t));
+                    Eq(LaunchKit.CPU + LaunchKit.SHARP + "# Terra Nova Plus: DEMO " + t + "\r\n[autoexec]\r\n" +
+                        "mount C \"..\"\r\nC:\r\nCD \\TNDEMO" + t + "\r\nCLS\r\nCALL TNDEMO.BAT\r\nEXIT\r\n", File.ReadAllText(LaunchKit.ConfPath),
+                        "demo " + t + ", edition_menu " + menu + ": the demo's own autoexec");
+                }
         }
 
         // ---------------------------------------------------------------- the launch conf: the demos
