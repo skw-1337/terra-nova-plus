@@ -26,9 +26,11 @@ Everything happens in memory while you play, except two files: for HD, terrain d
 
 ## 1.2
 
-**Latest: [1.2.8](https://github.com/skw-1337/terra-nova-plus/releases/tag/v1.2.8)**:
-- The Earth over the moon base and the moon in the night sky have their real size and shape again in HD and 16:9, as in the game's own 320x400 display (HD drew them small and narrow). `sky_pictures = 0` in TNPlus.ini keeps the old look. 1280x720 is left as it was for now.
-- The hint for Steam's Linux edition names Steam's box the way Steam does: Properties > Compatibility, tick "Force the use of a specific Steam Play compatibility tool", then pick a Proton (#13).
+**Latest: [1.2.9](https://github.com/skw-1337/terra-nova-plus/releases/tag/v1.2.9)**:
+- Turrets fire again. Since 1.1.0, the fix for shots going through turrets had a side effect: a turret checking its line of fire found itself in the way, so most turrets turned toward you but never fired (in the second training mission, only one did). A shot now ignores only the unit that fired it: every turret in range fires, as in the original game, and shots still don't go through turrets.
+- AWE32 music: the synth lead of the combat music is no longer far too loud, and no longer reversed between your left and right ear. DOSBox's built-in synth had its chorus stuck with its default setting; TN+ now sets the chorus itself. `awe32_chorus` and `awe32_reverb` in TNPlus.ini change it (`auto` = DOSBox's own).
+
+1.2.8 gave the Earth over the moon base and the moon in the night sky their real size and shape in HD and 16:9, and made the hint for Steam's Linux edition name Steam's box the way Steam does (#13).
 
 1.2.7 fixed Alt or Ctrl+Shift with a moved key turning your suit, kept a game folder TN+ can't use in TNPlus.ini (saying which file is missing), made the window fit small screens, cleared the game's leftover MSTAT files before it starts, and put freelook on F for new settings.
 
@@ -216,6 +218,8 @@ The game folder is detected automatically (**GOG** registry and **Steam** librar
 | `cpu_cycles` | `1800000` | DOSBox CPU cycles set at launch, `0` = keep the edition's own setting |
 | `music` | `ROLAND` | `ROLAND`, `FM`, `GAME'S OWN` or `AWE32` (needs `awe32.raw`) |
 | `awe32_exact` | `0` | AWE32: `1` = the bank as the real card played it, gaps and tuning included |
+| `awe32_chorus` | `3 1.2 0.3 0 sine` | AWE32: the chorus of DOSBox's synth: `auto`, `on`, `off`, or voices, level, speed, depth and `sine` or `triangle` |
+| `awe32_reverb` | `auto` | AWE32: the reverb of DOSBox's synth: `auto`, `on`, `off`, or room, damping, width and level |
 | `stereo_fix` | `0` | `1` = swap the Sound Blaster stereo back in DOSBox |
 | `scaling` | `SHARP` | `SHARP` (OpenGL, sharp shader: pixels of equal size) or `GAME'S OWN` |
 | `launch` | `GAME` | `GAME`, `DEMO 1` or `DEMO 2` |
