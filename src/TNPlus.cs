@@ -87,6 +87,7 @@ static partial class TNPlus
     static readonly string[] TARGET_NAMES = { "GAME", "DEMO 1", "DEMO 2" };
     static readonly string[] TARGET_DIRS = { "TNOVA", "TNDEMO1", "TNDEMO2" };
     static bool OptEditionMenu = false;             // ini edition_menu: the full game through the edition's own DOS menu (TNOVA.BAT)
+    static bool OptSkipIntro = false;               // ini skip_intro: no Looking Glass logo, no opening film at the game's start (EarlyIntro)
     static int OptDetail = 2;                       // terrain detail: 0 GAME, 1 SHARP, 2 SHARPER
     static int SensX = 12, SensY = 8;               // heading / pitch units per mouse count
     static bool InvertY = false, Sound = true;
@@ -1696,7 +1697,7 @@ static partial class TNPlus
             {
                 if (launched != null && launched.HasExited)
                 {   // the game started from the menu is closed: back to the menu
-                    Release(); Detach(); EarlyClose(); launched = null; launchedWide = false; launchedTrue = false;
+                    Release(); Detach(); EarlyClose(); IntroClose(); launched = null; launchedWide = false; launchedTrue = false;
                     ShowWindow(GetConsoleWindow(), 9);
                     return;
                 }
@@ -1719,8 +1720,11 @@ static partial class TNPlus
                     if (hdState == 1 || launched == null) hdState = 0;   // game left (back to the edition's menu too, edition_menu = 1):
                                                                           // new attempt when it starts again
                     bool early = EarlyMenus(now);                        // true 16:9 menus: before the game's first screen
-                    if (!early && now - lastAttach > 2) { lastAttach = now; TryAttach(); }
-                    mouse.Take(); Thread.Sleep(early ? 10 : 50); continue;
+                    bool intro = EarlyIntro(now);                        // skip_intro: before the game's first video
+                    // (TryAttach's scan of the whole process is held back while either still waits for the game's code:
+                    // it would come in their way. Not behind the edition's menu, where the game may never start)
+                    if (!early && !(intro && !OptEditionMenu) && now - lastAttach > 2) { lastAttach = now; TryAttach(); }
+                    mouse.Take(); Thread.Sleep(early || intro ? 10 : 50); continue;
                 }
                 if (!gameSeen) { gameSeen = true; int g; pidGames.TryGetValue(gamePid, out g); pidGames[gamePid] = g + 1; }
                 bool fg = ForegroundIsGame();
@@ -2848,6 +2852,89 @@ static partial class TNPlus
         earlyProc = IntPtr.Zero; earlyPid = 0; earlyBase = 0; earlyOff = false;
     }
 
+    // ------------------------------------------------------------------ skip the intro videos (ini skip_intro = 1)
+    // The game's start sequence plays the Looking Glass logo (video 0x59 of its table), then the opening film (0x57),
+    // then goes on to the main menu. When the logo cannot be played it goes straight on by itself (the jne after the
+    // first call). With skip_intro the sequence always takes that way: a short jump over both videos, in place of
+    // the first "mov eax, 59h". It has to be written before the game runs that code (DOSBox keeps what it has
+    // translated): the code is in memory more than a second before the logo (measured 03/12/2026: 1.4 to 1.8 s at
+    // 300000 cycles), and the DOSBox started from here is looked at every 10 ms from its start. French and English:
+    // found by its bytes. A game that was already running, or another exe: nothing is written, the videos play.
+    //   mov eax,59h / mov edx,1 / call play / test eax,eax / jne +19h / mov eax,7Dh / mov edx,1 / call /
+    //   mov eax,57h / call play / cmp byte [..],0  (the jump's target, 2Ch bytes after the first mov)
+    const string INTRO_SIG = "B859000000BA01000000E8????????85C07519B87D000000BA01000000E8????????B857000000E8????????803D";
+    static readonly byte[] INTRO_SKIP = { 0xEB, 0x2A };
+    const uint INTRO_FROM = 0x2C0000;
+    const int INTRO_SPAN = 0x40000;
+    static IntPtr introProc = IntPtr.Zero;
+    static int introPid = 0, introState = 0;        // 0 looking, 1 written, -1 given up
+    static long introBase = 0;
+    static double introSince = 0;
+
+    // where the start sequence's two videos begin in this piece of the game's code (-1: not there, or there twice)
+    static int IntroSite(byte[] mem)
+    {
+        int n = INTRO_SIG.Length / 2, found = -1;
+        for (int i = 0; i + n <= mem.Length; i++)
+        {
+            if (mem[i] != 0xB8 || mem[i + 1] != 0x59) continue;
+            int j = 0;
+            for (; j < n; j++)
+            {
+                string h = INTRO_SIG.Substring(2 * j, 2);
+                if (h != "??" && mem[i + j] != Convert.ToByte(h, 16)) break;
+            }
+            if (j < n) continue;
+            if (found >= 0) return -1;
+            found = i;
+        }
+        return found;
+    }
+
+    // true while it still looks for the game's code (the caller then keeps its 10 ms pace)
+    static bool EarlyIntro(double now)
+    {
+        if (!OptSkipIntro || launched == null || launchedDemo) return false;
+        int pid;
+        try { pid = launched.Id; } catch { return false; }
+        if (pid != introPid)
+        {
+            IntroClose();
+            introPid = pid; introSince = now;
+            introProc = OpenProcess(0x0010 | 0x0020 | 0x0008 | 0x0400, false, pid);
+        }
+        if (introState != 0 || introProc == IntPtr.Zero) return false;
+        // (through the edition's menu the game starts when the player says so)
+        if (now - introSince > (OptEditionMenu ? 600 : 20)) { introState = -1; return false; }
+        IntPtr h0 = hProc; long b0 = guestBase;
+        hProc = introProc;
+        try
+        {
+            if (introBase == 0) introBase = FindGuestRam();
+            if (introBase != 0)
+            {
+                guestBase = introBase;
+                byte[] mem = RawRead(guestBase + INTRO_FROM, INTRO_SPAN);
+                int at = mem == null ? -1 : IntroSite(mem);
+                if (at >= 0)
+                {
+                    Write(INTRO_FROM + (uint)at, INTRO_SKIP);
+                    introState = 1;
+                    Say("Intro videos skipped (skip_intro = 1)", 0);
+                }
+            }
+        }
+        catch { }
+        finally { hProc = h0; guestBase = b0; }
+        return introState == 0;
+    }
+
+    static void IntroClose()
+    {
+        if (introProc != IntPtr.Zero) CloseHandle(introProc);
+        introProc = IntPtr.Zero; introPid = 0; introState = 0; introBase = 0;
+    }
+
     // DOSBox's guest RAM in the process hProc: its BIOS date at F000:FFF5 and a real-mode interrupt table at 0
     static long FindGuestRam()
     {
@@ -3326,6 +3413,7 @@ static partial class TNPlus
                     case "display": Display = Math.Max(0, Array.IndexOf(DISPLAY_NAMES, v.ToUpperInvariant())); haveDisplay = true; break;
                     case "launch": LaunchTarget = Math.Max(0, Array.IndexOf(TARGET_NAMES, v.ToUpperInvariant())); break;
                     case "edition_menu": OptEditionMenu = v != "0"; break;
+                    case "skip_intro": OptSkipIntro = v != "0"; break;
                     case "widescreen": SetWideMode(v == "3" ? 3 : v == "2" || v.ToUpperInvariant() == "TRUE" ? 2 : v == "0" ? 0 : 1); break;
                     case "stereo_fix": OptStereoFix = v != "0"; break;
                     case "scaling": OptScaling = Math.Max(0, Array.IndexOf(SCALING_NAMES, v.ToUpperInvariant())); break;
@@ -3403,6 +3491,7 @@ static partial class TNPlus
                 "; ORIGINAL, 320X400 or HD (640x400, 848x480 with widescreen = 2, 1280x720 with widescreen = 3; falls back to 320x400 where it is not available)\r\ndisplay = " + DISPLAY_NAMES[Display] + "\r\n" +
                 "; GAME, DEMO 1 or DEMO 2\r\nlaunch = " + TARGET_NAMES[LaunchTarget] + "\r\n" +
                 "; full game: 0 = straight into the game (DOSBox closes when you leave it), 1 = through the edition's own DOS menu (press 1 to play)\r\nedition_menu = " + (OptEditionMenu ? 1 : 0) + "\r\n" +
+                "; full game: 1 = no Looking Glass logo and no opening film at the start, straight to the main menu\r\nskip_intro = " + (OptSkipIntro ? 1 : 0) + "\r\n" +
                 "freelook = " + (OptFreelook ? 1 : 0) + "\r\n" +
                 "noclip = " + (OptNoclip ? 1 : 0) + "\r\n" +
                 "; Shift + a move key: 0 = the game's Bound (a leap every four strides), 1 = a run at about the same pace, no leap\r\nshift_run = " + (OptRun ? 1 : 0) + "\r\n" +

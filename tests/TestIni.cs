@@ -15,7 +15,7 @@ static partial class TNPlus
         // what a new ini holds (no TNPlus.ini at start-up): every "key = value" line SaveSettings writes, in its order.
         // Freelook is on F (version 4 of the keys): the game's Centre view comes without a key, previous target stays on Y.
         static readonly string[] IniDefaults = {
-            "display = HD", "launch = GAME", "edition_menu = 0", "freelook = 1", "noclip = 0", "shift_run = 0", "view_distance = FAR", "terrain_detail = SHARPER",
+            "display = HD", "launch = GAME", "edition_menu = 0", "skip_intro = 0", "freelook = 1", "noclip = 0", "shift_run = 0", "view_distance = FAR", "terrain_detail = SHARPER",
             "terrain_fps = 60", "widescreen = 3", "wide_hud = 1", "wide_menus = 0", "fps_counter = 1", "speed_fixes = 1", "small_views = 1",
             "update_check = 1", "stereo_fix = 0", "scaling = SHARP", "music = ROLAND", "awe32_exact = 0", "awe32_chorus = 3 1.2 0.3 0 sine",
             "awe32_reverb = auto", "hit_fix = 1", "phys_fix = 1",
@@ -29,7 +29,7 @@ static partial class TNPlus
         static string[] IniFull(string gameDir)
         {
             return new[] {
-                "display = 320X400", "launch = DEMO 2", "edition_menu = 1", "freelook = 0", "noclip = 1", "shift_run = 1", "view_distance = NORMAL",
+                "display = 320X400", "launch = DEMO 2", "edition_menu = 1", "skip_intro = 1", "freelook = 0", "noclip = 1", "shift_run = 1", "view_distance = NORMAL",
                 "terrain_detail = SHARP", "terrain_fps = 45", "widescreen = 1", "wide_hud = 0", "wide_menus = 1", "fps_counter = 0",
                 "speed_fixes = 0", "small_views = 0", "update_check = 0", "stereo_fix = 1", "scaling = GAME'S OWN",
                 "music = AWE32", "awe32_exact = 1", "awe32_chorus = 2 0.5 1.5 10 triangle", "awe32_reverb = 0.8 0.25 50 0.4",
@@ -282,7 +282,7 @@ static partial class TNPlus
             IniPut(IniFull(dir));
             string said = IniLoad();
             Eq("", said.Trim(), "nothing printed (no bad setting)");
-            Eq(1, Display, "display"); Eq(2, LaunchTarget, "launch"); Ok(OptEditionMenu, "edition_menu");
+            Eq(1, Display, "display"); Eq(2, LaunchTarget, "launch"); Ok(OptEditionMenu, "edition_menu"); Ok(OptSkipIntro, "skip_intro");
             No(OptFreelook, "freelook"); Ok(OptNoclip, "noclip"); Ok(OptRun, "shift_run");
             Eq(0, OptDistance, "view_distance"); Eq(1, OptDetail, "terrain_detail"); Eq(45, OptTerrainFps, "terrain_fps");
             Eq(1, WideMode(), "widescreen"); Ok(OptWide, "OptWide"); No(OptWideTrue, "OptWideTrue"); No(OptHd720, "OptHd720");

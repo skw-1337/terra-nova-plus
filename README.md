@@ -214,6 +214,7 @@ The game folder is detected automatically (**GOG** registry and **Steam** librar
 | `scaling` | `SHARP` | `SHARP` (OpenGL, sharp shader: pixels of equal size) or `GAME'S OWN` |
 | `launch` | `GAME` | `GAME`, `DEMO 1` or `DEMO 2` |
 | `edition_menu` | `0` | full game: `0` = straight into the game, DOSBox closes when you leave it; `1` = through the Steam / GOG edition's own DOS menu (press 1 to play) |
+| `skip_intro` | `0` | full game: `1` = no Looking Glass logo and no opening film at the start, straight to the main menu (Play Intro still plays the film) |
 | `sound` | `1` | `0` = no beeps |
 | `game_dir` | *(auto)* | game folder, if auto-detection does not find it |
 
