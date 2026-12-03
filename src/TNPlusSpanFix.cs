@@ -7,7 +7,7 @@
 //
 // Written from outside, which DOSBox does not see: it keeps running what it translated before. So the module is only
 // rewritten if DOSBox never translated the original in THIS DOSBox process, not only in this game start. When the game
-// starts again in the same DOSBox (TN+'s conf loops on the GOG launcher), its loader writes the original back, and the
+// starts again in the same DOSBox (the edition's menu, with edition_menu = 1), its loader writes the original back, and the
 // parts it leaves unchanged keep their old translations (set-up entries, old common part): they would run against our
 // bytes and write into them (crash at the first span). Hence:
 //  - only in a DOSBox started by this TN+ (Run() watches it from its start to its exit, attached to it alone, so every
