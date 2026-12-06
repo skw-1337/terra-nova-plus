@@ -26,9 +26,12 @@ Everything happens in memory while you play, except two files: for HD, terrain d
 
 ## 1.2
 
-**Latest: [1.2.9](https://github.com/skw-1337/terra-nova-plus/releases/tag/v1.2.9)**:
-- Turrets fire again. Since 1.1.0, the fix for shots going through turrets had a side effect: a turret checking its line of fire found itself in the way, so most turrets turned toward you but never fired (in the second training mission, only one did). A shot now ignores only the unit that fired it: every turret in range fires, as in the original game, and shots still don't go through turrets.
-- AWE32 music: the synth lead of the combat music is no longer far too loud, and no longer reversed between your left and right ear. DOSBox's built-in synth had its chorus stuck with its default setting; TN+ now sets the chorus itself. `awe32_chorus` and `awe32_reverb` in TNPlus.ini change it (`auto` = DOSBox's own).
+**Latest: [1.2.10](https://github.com/skw-1337/terra-nova-plus/releases/tag/v1.2.10)**:
+- The game no longer closes by itself in the middle of a mission. In HD, SHARPER (the default) draws the smooth ground less far when the frame rate drops; once in a while that change landed while the game was drawing, and DOSBox closed without a message. Every version since 1.2.0 had it.
+- Launch starts the full game directly, without the Steam / GOG edition's DOS menu, and DOSBox closes when you leave the game. `edition_menu = 1` in TNPlus.ini brings the menu back.
+- `skip_intro = 1` in TNPlus.ini skips the Looking Glass logo and the opening film at the start.
+
+1.2.9 made the turrets fire again (since 1.1.0 most of them turned toward you but never fired) and fixed the AWE32 combat music's synth lead, far too loud and reversed between left and right (`awe32_chorus` and `awe32_reverb` in TNPlus.ini).
 
 1.2.8 gave the Earth over the moon base and the moon in the night sky their real size and shape in HD and 16:9, and made the hint for Steam's Linux edition name Steam's box the way Steam does (#13).
 
