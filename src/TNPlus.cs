@@ -473,6 +473,7 @@ static partial class TNPlus
     {
         if (OptTerrainFps <= 0 || OptSmoothCells > 0 || OptDetail != 2 || !farTerrain || smoothState != 1 || hdState != 1 || !haveDetail)
             return;
+        if (ringGuardState != 1) return;                // a shorter ring written while the game draws: only with the guard
         int frames = ReadInt(HdPayload.Frames);
         if (adaptT < 0 || now - adaptT > 3.0) { adaptT = now; adaptFrames = frames; return; }   // (re)start the window
         if (now - adaptT < 1.0) return;
@@ -489,6 +490,30 @@ static partial class TNPlus
         adaptHold = now + 2.0;
         adaptGood = 0;
         FixDetail(DETAIL_RINGS[OptDetail]);
+    }
+
+    // Terrain crash guard. The game draws each cell of its list of polygon cells with the routine of the cell's ring
+    // type, and the far rings (type 0) have none: a cell listed in one of them is a call to address 0 and the game is
+    // gone (DOSBox's log: "Illegal read from ..., CS:IP 180:11" then "ABORT: CALL:Descriptor type 0x13 unsupported").
+    // By itself the game never lists one. It takes how far the list goes from a copy of the camera made when the frame
+    // starts, and each cell's ring from the camera itself: a shorter polygon ring written there in between (FixDetail
+    // when SHARPER adapts to the frame rate, about one such write in a few hundred lands there) leaves the cells past
+    // its new end in the first far ring. Those are whole polygon cells, so the empty entry of type 0 is given the
+    // polygons' routine (type 2): they are drawn as they would have been, and the next frame has the new end.
+    // The table is found with the drawing loops (RING_SIG); where it is not, the ring is not adapted (AdaptTerrain).
+    static bool haveRingDraw;
+    static uint aRingDraw;                          // the drawing routines by ring type
+    static int ringGuardState = 0;                  // 0 to do, 1 in place, -1 unavailable
+    static void TryRingGuard()
+    {
+        ringGuardState = -1;
+        if (!haveRingDraw) return;
+        byte[] t = Read(aRingDraw, 12);
+        uint none = BitConverter.ToUInt32(t, 0), near = BitConverter.ToUInt32(t, 4), poly = BitConverter.ToUInt32(t, 8);
+        if (poly != 0 && none == poly) { ringGuardState = 1; return; }      // already in place
+        if (none != 0 || near == 0 || poly == 0 || !Inside(near, 16) || !Inside(poly, 16) || Math.Abs((long)poly - near) > 0x2000) return;
+        Write(aRingDraw, BitConverter.GetBytes(poly));
+        if (ReadUInt(aRingDraw) == poly) ringGuardState = 1;
     }
 
     static void TrySmooth()
@@ -563,6 +588,9 @@ static partial class TNPlus
         { "stereo",   "803d (....) 00 740d b87f000000 8b55fc 29d0" },
     };
     static readonly byte[] HAZE_TEXT = Encoding.ASCII.GetBytes("Memory trash: hazeRadius");
+    // terrain drawing (its three loops): the rings of the camera being drawn (a copy taken when its frame starts) and
+    // the drawing routine of each ring type: imul eax,12 / mov al,[rings+eax] / and eax,0xFF / mov eax,[routines+eax*4]
+    const string RING_SIG = "6bc00c 8a80 (....) 25ff000000 8b0485 (....) 89";
 
     // HD mode: __FF.EXE French (GOG) and English (GOG / Steam), original and with object 3 enlarged by 16 KB (room for the HD code)
     const string HD_SHA_ORIGINAL = "5fec09ddcb5803f587b048e9d62ae1f948e69d7137612459a9660ac31e0f82b3";
@@ -1715,6 +1743,7 @@ static partial class TNPlus
                     RunGameLeft();
                     freelook = noclip = false; blocks.Clear(); frozen = false; Unclip();
                     hitFixState = 0; physFixState = 0; smokeState = 0; skyFixState = 0; droneFixState = 0; skyPicState = 0; uiFixState = 0; zoomFixState = 0; turretFixState = 0; descrFixState = 0; ashfordState = 0; fillerFixState = 0; irFixState = 0; viewFixState = 0; affineState = 0; smallState = 0; objState = 0; objWritten = null; smoothState = 0; fovState = 0;
+                    ringGuardState = 0;
                     keysState = 0; keysActive = false;
                     hdEarly = 0; menuState = 0; menuTries = 0; fovSince = DateTime.MinValue;
                     if (hdState == 1 || launched == null) hdState = 0;   // game left (back to the edition's menu too, edition_menu = 1):
@@ -1730,6 +1759,8 @@ static partial class TNPlus
                 bool fg = ForegroundIsGame();
                 ReleaseLeftKeys(now, fg);
                 SpanTick(now);
+
+                if (ringGuardState == 0) TryRingGuard();            // before anything of ours touches the terrain rings
 
                 // --- HD: injected as soon as the game is loaded, before its first mission
                 if (menuState == 0 && MenusFor(gamePid) && now - lastMenu > 0.05) { lastMenu = now; TryMenuWide(); }
@@ -3146,9 +3177,11 @@ static partial class TNPlus
     }
 
     // best = highest captured addresses (relocated code, not a raw copy of the exe left in memory)
-    static Match Best(string name, string mem)
+    static Match Best(string name, string mem) { return BestSig(SIGS[name], mem); }
+
+    static Match BestSig(string sig, string mem)
     {
-        Regex r = Sig(SIGS[name]);
+        Regex r = Sig(sig);
         Match best = null; uint bestMin = 0;
         for (Match m = r.Match(mem); m.Success; m = m.NextMatch())
         {
@@ -3261,6 +3294,9 @@ static partial class TNPlus
         if (haveStereo) aStereo = Cap(ste, 1);
         haveDetail = ter != null && Cap(ter, 2) == Cap(ter, 1) + 0x1c && Inside(Cap(ter, 1), 0xA8);
         if (haveDetail) aTerrain = Cap(ter, 1);
+        Match rng = BestSig(RING_SIG, mem);
+        haveRingDraw = rng != null && Inside(Cap(rng, 2), 12);
+        if (haveRingDraw) aRingDraw = Cap(rng, 2);
         if (haveWide)
         {
             aRatio = Cap(asp, 2); aRatioRef = Cap(rrf, 1); aScaleX = Cap(sca, 1); aTerrain = Cap(ter, 1);

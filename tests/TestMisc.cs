@@ -45,12 +45,13 @@ static partial class TNPlus
             g.Put(pal + (uint)(3 * i), new byte[] { (byte)r, (byte)gr, (byte)b });
         }
 
-        // AdaptTerrain's conditions all met: SHARPER, prepared exe (far terrain), smooth buffers, HD running, rings found
+        // AdaptTerrain's conditions all met: SHARPER, prepared exe (far terrain), smooth buffers, HD running, rings found,
+        // the terrain crash guard in place
         static void MiscAdaptOn()
         {
             HdPayload.Use(true, true, true);
             OptDetail = 2; OptTerrainFps = 60; OptSmoothCells = 0;
-            farTerrain = true; smoothState = 1; hdState = 1; haveDetail = true;
+            farTerrain = true; smoothState = 1; hdState = 1; haveDetail = true; ringGuardState = 1;
             aTerrain = 0x200000;                    // zeros: FixDetail finds no ring layout and writes nothing
             adaptCells = 0; adaptT = -1; adaptHold = 0; adaptNoGrow = 0; adaptFrames = 0; adaptGood = 0;
         }
@@ -1124,10 +1125,12 @@ static partial class TNPlus
         {
             using (FakeGame g = new FakeGame())
             {
-                string[] what = { "terrain_fps = 0", "smooth_cells forced", "SHARP", "exe not prepared", "smooth buffers not done", "HD not running", "terrain rings not found" };
+                string[] what = { "terrain_fps = 0", "smooth_cells forced", "SHARP", "exe not prepared", "smooth buffers not done", "HD not running", "terrain rings not found",
+                                  "terrain crash guard unavailable", "terrain crash guard not tried yet" };
                 Action[] off = {
                     delegate { OptTerrainFps = 0; }, delegate { OptSmoothCells = 40; }, delegate { OptDetail = 1; },
-                    delegate { farTerrain = false; }, delegate { smoothState = -1; }, delegate { hdState = 0; }, delegate { haveDetail = false; } };
+                    delegate { farTerrain = false; }, delegate { smoothState = -1; }, delegate { hdState = 0; }, delegate { haveDetail = false; },
+                    delegate { ringGuardState = -1; }, delegate { ringGuardState = 0; } };
                 for (int i = 0; i < off.Length; i++)
                 {
                     MiscAdaptOn();
