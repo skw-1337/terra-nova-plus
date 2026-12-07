@@ -469,6 +469,92 @@ static partial class TNPlus
         else Say("Speed fixes: " + k + " of " + n + " on, unexpected game code for " + string.Join(", ", off.ToArray()), 300, 300);
     }
 
+    // Speed fixes of the true 16:9 848x480 HD code (tools/speed_wide.py; the mode Terra Nova Uplink runs the game in):
+    // the 1280x720 groups that need nothing of the 720 code. TN+ checks each group's bytes here and hands it over as a
+    // list of writes (address, length, bytes..., 0) in the HD buffer; the game copies it at the start of its next 3D
+    // frame (gcopy in the HD code), so DOSBox drops what it had translated from those bytes. One group at a time, each
+    // checked once copied. Off (speed_fixes = 0): nothing is handed over.
+    static int swGroup = 0, swOn = 0;               // next group, groups in place
+    static bool swPending = false, swSaid = false;
+    static double swSince = 0;
+    static void SpeedWideReset() { swGroup = swOn = 0; swPending = swSaid = false; }
+    static void TrySpeedWide(double now)
+    {
+        if (swSaid || HdPayload.SpeedList == 0 || hdState != 1 || !OptSpeedFix) return;
+        int L = HdPayload.English ? 0 : 1, n = SpeedWide.Names.Length;
+        uint x = ReadUInt(HdPayload.XCode);
+        if (x == 0) return;                                         // no HD buffer yet
+        uint buf = ((x + 0xFFF) & ~0xFFFu) + 0x1800;                // free in this mode (the 720 module's place), 2 KB
+        for (int guard = 0; guard < 64 && swGroup < n; guard++)
+        {
+            uint[] at = SpeedWide.At[L][swGroup];
+            byte[][] old = new byte[at.Length][], nw = new byte[at.Length][], mask = new byte[at.Length][], cur = new byte[at.Length][];
+            bool notNew = false, notOld = false;
+            for (int r = 0; r < at.Length; r++)
+            {
+                old[r] = Hex(SpeedWide.Old[L][swGroup][r]); nw[r] = Hex(SpeedWide.New[L][swGroup][r]); mask[r] = Hex(SpeedWide.Mask[L][swGroup][r]);
+                cur[r] = Read(at[r], nw[r].Length);
+                if (cur[r] == null) return;
+                foreach (uint m in SpeedWide.MmAt[L])                // the filler's transparency byte: as its set-up left it
+                    if (m >= at[r] && m < at[r] + nw[r].Length)
+                    {
+                        byte[] f = Read(SpeedWide.MmFrom[L], 1);
+                        if (f == null) return;
+                        nw[r][m - at[r]] = (byte)(f[0] == 0x74 ? 1 : 0);
+                        mask[r][m - at[r]] = (byte)((mask[r][m - at[r]] & ~4) | 8);   // (it changes as the game runs: never rechecked)
+                    }
+                for (int k = 0; k < nw[r].Length; k++)
+                {
+                    if ((mask[r][k] & 1) != 0 && cur[r][k] != old[r][k]) notOld = true;
+                    if ((mask[r][k] & 4) != 0 && cur[r][k] != nw[r][k]) notNew = true;
+                }
+            }
+            if (swPending)
+            {
+                if (ReadUInt(HdPayload.SpeedList) != 0) return;     // not copied yet (no 3D frame since)
+                swPending = false;
+                bool there = true;
+                for (int r = 0; r < at.Length; r++)
+                    for (int k = 0; k < nw[r].Length; k++)
+                        if ((mask[r][k] & 2) != 0 && (mask[r][k] & 8) == 0 && cur[r][k] != nw[r][k]) there = false;
+                if (there) swOn |= 1 << swGroup;
+                swGroup++;
+                continue;
+            }
+            if (!notNew) { swOn |= 1 << swGroup; swGroup++; continue; }   // already in place
+            if (notOld) { swGroup++; continue; }                            // not the code we know: left alone
+            if (ReadUInt(HdPayload.SpeedList) != 0) return;
+            var list = new System.IO.MemoryStream();
+            for (int r = 0; r < at.Length; r++)
+                for (int k = 0; k < nw[r].Length; )
+                {
+                    if ((mask[r][k] & 2) == 0) { k++; continue; }
+                    int e = k;
+                    while (e < nw[r].Length && (mask[r][e] & 2) != 0) e++;
+                    list.Write(BitConverter.GetBytes(at[r] + (uint)k), 0, 4); list.Write(BitConverter.GetBytes(e - k), 0, 4);
+                    list.Write(nw[r], k, e - k);
+                    k = e;
+                }
+            list.Write(new byte[4], 0, 4);
+            byte[] b = list.ToArray();
+            if (b.Length > 0x800) { swGroup++; continue; }
+            Write(buf, b);
+            if (!Same(Read(buf, b.Length), b)) return;
+            WriteInt(HdPayload.SpeedList, (int)buf);
+            swPending = true; swSince = now;
+            return;
+        }
+        if (swGroup < n) return;
+        swSaid = true;
+        int on = 0;
+        var off = new List<string>();
+        for (int i = 0; i < n; i++)
+            if ((swOn >> i & 1) != 0) on++;
+            else if ((SpeedWide.Optional >> i & 1) == 0) off.Add(SpeedWide.Names[i]);
+        if (off.Count == 0) Say("Speed fixes ON (" + on + " of " + n + ")", 0);
+        else Say("Speed fixes: " + on + " of " + n + " on, unexpected game code for " + string.Join(", ", off.ToArray()), 300, 300);
+    }
+
     static void AdaptTerrain(double now)
     {
         if (OptTerrainFps <= 0 || OptSmoothCells > 0 || OptDetail != 2 || !farTerrain || smoothState != 1 || hdState != 1 || !haveDetail)
@@ -1827,6 +1913,7 @@ static partial class TNPlus
                 AdaptTerrain(now);
                 FpsCounter(now);
                 SpeedFixReport();
+                TrySpeedWide(now);
 
                 // --- toggles (rising edges, game in the foreground only)
                 bool f = OptFreelook && fg && ((plain && Down(vkFree)) || toolMouse(0));
@@ -2712,6 +2799,7 @@ static partial class TNPlus
         if (HdPayload.HudStretch != 0) WriteInt(HdPayload.HudStretch, OptWideHud ? 1 : 0);
         if (HdPayload.SpeedDone != 0 && !OptSpeedFix) WriteInt(HdPayload.SpeedDone, 1);
         speedSaid = false;
+        SpeedWideReset();
         hdState = 1;
         Say(HdNow() + " ready: missions in 320x400 will be in HD", 1000);
     }
