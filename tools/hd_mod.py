@@ -76,7 +76,10 @@ V = {k: DATA + 4 * i for i, k in enumerate(
     'FX0 FY0 FW FH FWW HUDF HUDON LSON ROWN HX0 HX1 HROW '
     'WM1 PREVB SHADB FORCE SIG SEGEND LROW SROW TRIED VUP R5 SIDE FSIDE S_V1_18 SIDEOK HDR HSTR CHG HUDW HCROW XCODE '
     'H3 S_CLIPY S_V1_C S_V2_C S_V1_14 S_V2_14 S_V1_50 S_V2_50 CYTB CYK CYSUM V15ON VY0 VB0'.split())}
+if WIDE:   # speed fixes (tools/speed_wide.py): the list TN+ hands over, copied by the game itself at a 3D frame's start
+    V['GPLIST'] = max(V.values()) + 4
 assert max(V.values()) < DATA + 0x500
+GPCAVE = CODE + 0xF80                             # the terrain's return caves (speed_fix.ret_caves), true 16:9 only
 CXTAB, ROWTAB = DATA + 0x500, DATA + 0x900
 DIRTYP, OUTROW = DATA + 0x1000, DATA + 0x1200     # lignes modifiees (2 o de marge de chaque cote), ligne composee
 MASK = DATA + 0x1480                              # vrai 16:9 : 1 la ou la ligne composee montre la 3D (320 o)
@@ -160,6 +163,7 @@ pre:
 pre_go:
     pushad
     call check_mode
+WIDE_GCOPY
     inc dword ptr [{v('ESSAIS')}]
     cmp ebp, {VIEW1:#x}
     jne pre_lo
@@ -838,6 +842,7 @@ V15_ROW = r'''    cmp dword ptr [{v('V15ON')}], 0
     mov esi, eax
 v15r_off:'''
 WIDE_TXT = {
+    'WIDE_GCOPY': '    call gcopy',
     'WIDE_P2': f"""    cmp dword ptr [{v('FORCE')}], 0
     je fl_p2_nc
     mov edi, eax
@@ -1163,7 +1168,7 @@ ws_out:""",
                 'WIDE_ADDSIDE_ECX': None, 'WIDE_ANGLE': None, 'WIDE_ANGLE_BACK': None, 'WIDE_HALFW': None,
                 'WIDE_RECT': """    sar word ptr [esi], 1
     sar word ptr [esi+4], 1""", 'WIDE_FSIDE': None, 'WIDE_ADDFSIDE_EDX': None, 'WIDE_HDR': None, 'WIDE_SIDES': None, 'WIDE_STR': None, 'WIDE_SROW': None, 'WIDE_SEGH': None,
-                'WIDE_ALLOC': None, 'WIDE_CLR': None, 'WIDE_HC': None}
+                'WIDE_ALLOC': None, 'WIDE_CLR': None, 'WIDE_HC': None, 'WIDE_GCOPY': None}
 if WIDE:   # routines ajoutees en tete de code (les etiquettes sont calculees sur le code qui precede)
     ASM = f"""
 rect_clamp:
@@ -1213,6 +1218,30 @@ while 'WIDE_CLR\n' in ASM:   # WIDE_ALLOC en contient un : une etiquette par exe
     ASM = ASM.replace('WIDE_CLR\n', '' if t is None else t.replace('LBL', 'hw_clr%d' % _n) + '\n', 1)
     _n += 1
 assert 'WIDE_' not in ASM
+if WIDE:
+    # Speed fixes: TN+ checks the game's bytes and writes a list (address, length, bytes..., 0) in the XCODE buffer, then
+    # its address in GPLIST; the game copies it here, at the start of a 3D frame (none of that code is running): written
+    # by the guest, so DOSBox drops what it had translated from those bytes (a write from outside would not)
+    ASM = f"""
+gcopy:
+    mov esi, dword ptr [{V['GPLIST']:#x}]
+    test esi, esi
+    jz gc_ret
+    cld
+gc_next:
+    lodsd
+    test eax, eax
+    jz gc_end
+    mov edi, eax
+    lodsd
+    mov ecx, eax
+    rep movsb
+    jmp gc_next
+gc_end:
+    mov dword ptr [{V['GPLIST']:#x}], 0
+gc_ret:
+    ret
+""" + ASM
 ASM = re.sub(r'0x[0-9a-fA-F]{5,6}', lambda m: '0x%x' % M(int(m.group(), 16)), ASM)   # adresses du jeu selon la version
 
 
@@ -1232,6 +1261,12 @@ def call_rel(src, dst):
 
 code, LBL = assemble()
 assert len(code) < 0x1000
+if WIDE:
+    import speed_fix
+    assert len(code) <= GPCAVE - CODE
+    _cave = speed_fix.ret_caves(speed_fix.TERRAIN['en' if EN else 'fr'], GPCAVE)[0]
+    code = code + bytes(GPCAVE - CODE - len(code)) + _cave
+    assert len(code) <= 0x1000
 DATA_INIT = bytearray(0x1800)
 struct.pack_into('<I', DATA_INIT, V['LISSE'] - DATA, 1)
 struct.pack_into('<I', DATA_INIT, V['HUDF'] - DATA, 0)   # Scale2x HUD retire du launcher (06/10/2026)
@@ -1316,6 +1351,8 @@ def export(path, cls):
     out.append('    public const uint HudStretch = 0x%x;               // true 16:9: 1 = HUD stretched to the full width, 0 = centred' % V.get('HSTR', 0))
     out.append('    public const uint PoolVar = 0x%x;                  // the game\'s pool base pointer' % M(0x43e360))
     out.append('    public const uint XCode = 0x%x;                    // pointer to the 12 KB buffer for rebuilt game routines' % V['XCODE'])
+    out.append('    public const uint SpeedList = 0x%x, SpeedCave = 0x%x;   // speed fixes (TNPlusSpeedWide.cs): the list the game copies, the return caves' % (
+               V.get('GPLIST', 0), GPCAVE if WIDE else 0))
     out.append('    public static readonly byte[] CodeBytes = %s;' % arr(code))
     out.append('    public static readonly byte[] DataInit = %s;' % arr(bytes(DATA_INIT)))
     out.append('    public static readonly uint[] PatchAt = { %s };' % ', '.join('0x%x' % a for a, o, n in PATCHES + ECRAN))
