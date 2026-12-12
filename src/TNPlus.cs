@@ -49,7 +49,7 @@ using System.Reflection;
 
 static partial class TNPlus
 {
-    const string VERSION = "1.2.3-coop9";
+    const string VERSION = "1.2.3-coop9.1";
     const string TITLE = "Terra Nova Plus";
 
     // ------------------------------------------------------------------ options (TNPlus.ini)
@@ -2363,7 +2363,8 @@ static partial class TNPlus
     static int turretFixState = 0;
     // Coop build: the second player's code (TerraNovaCoop/coop_cave.py -> TNPlusCoop.cs), put in place at the main menu
     // like the other caves, before the first mission runs the two hooked calls (DOSBox would not see a later write).
-    // English exe only. The guest's view (Uplink, coop branch) then picks a teammate and drives it (data page 0x46C000).
+    // English or French exe (CoopFix: one row each, told apart by the bytes at the sites; coop9.1 brought the French
+    // row). The guest's view (Uplink, coop branch) then picks a teammate and drives it (data page 0x46C000).
     static int coopState = 0;
     static void TryCoop()
     {
