@@ -166,9 +166,15 @@ static partial class TNPlus
 
         static void Fail(string what) { throw new Failure(what); }
         static void Skip(string why) { throw new Skipped(why); }
-        // a test that needs real game files the run was not given (a skip on Windows too)
+        // a test that needs real game files the run was not given (a skip on Windows too); a failure when
+        // TNPLUS_REQUIRE_GAME_EXES=1 (release runs: the game files must be there)
         const string NO_GAME_FILES = "no game files";
-        static void SkipNoGameFiles(string why) { throw new Skipped(NO_GAME_FILES + ": " + why); }
+        static void SkipNoGameFiles(string why)
+        {
+            if (Environment.GetEnvironmentVariable("TNPLUS_REQUIRE_GAME_EXES") == "1")
+                Fail(NO_GAME_FILES + " with TNPLUS_REQUIRE_GAME_EXES=1: " + why);
+            throw new Skipped(NO_GAME_FILES + ": " + why);
+        }
         static void Ok(bool cond, string what) { if (!cond) Fail(what); }
         static void No(bool cond, string what) { if (cond) Fail(what); }
 
