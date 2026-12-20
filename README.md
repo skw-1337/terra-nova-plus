@@ -105,7 +105,7 @@ The turret, descrambler and infrared fixes come from Callemann's [TNova Native](
 ### HD 640x400
 - The 3D view is drawn at twice the width, in the cockpit and in the full-screen view (`G` in game).
 - With Widescreen TRUE the screen is 848x480 and the 3D view 848 columns wide (still 199 rows in the cockpit: the height is the game's 400-line screen, one row in five doubled to reach 480).
-- Works with the GOG and Steam games, French and English. Not in the demos yet.
+- Works with the English game (GOG and Steam) and the French game. Not in the demos yet.
 
 ### Terrain detail
 - More ground detail far away. Steep walls in the distance no longer turn into a saw blade.
