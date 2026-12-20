@@ -698,6 +698,19 @@ static partial class TNPlus
                sha == EN_SHA || sha == EN_SHA_READY || sha == EN_SHA_READY2 || sha == EN_SHA_READY3 || sha == EN_SHA_READY4 || sha == EN_SHA_READY5;
     }
     static bool EnglishSha(string sha) { return sha == EN_SHA || sha == EN_SHA_READY || sha == EN_SHA_READY2 || sha == EN_SHA_READY3 || sha == EN_SHA_READY4 || sha == EN_SHA_READY5; }
+    // The French hashes above were taken from a copy of the French CD exe (1.09 f2) with one byte changed: file offset
+    // FR_ODD_BYTE is 0x53 on the CD, 0xC3 in that copy. A French exe is hashed with that byte as 0xC3, so both are
+    // known. Only for the hash: the byte in the player's exe and in its backup is never changed, it stays as found.
+    const int FR_ODD_BYTE = 0xE093C;
+    static string ExeSha(byte[] d)
+    {
+        string sha = Sha256(d);
+        if (KnownSha(sha) || d.Length <= FR_ODD_BYTE || d[FR_ODD_BYTE] != 0x53) return sha;
+        byte[] c = (byte[])d.Clone();
+        c[FR_ODD_BYTE] = 0xC3;
+        string fr = Sha256(c);
+        return KnownSha(fr) && !EnglishSha(fr) ? fr : sha;   // English exes keep their own hash, byte for byte
+    }
 
     // Far smooth terrain. The polygons of the near ground are joined through a map of shared vertices that the
     // engine indexes with 6 bits per axis (64x64, so 31 cells at most), and its buffers are allocated every
@@ -1029,7 +1042,7 @@ static partial class TNPlus
                 string exe = Path.Combine(GameDir, "TNOVA", "__FF.EXE");
                 if (File.Exists(exe))
                 {
-                    string sha = Sha256(File.ReadAllBytes(exe));
+                    string sha = ExeSha(File.ReadAllBytes(exe));
                     hdOk = KnownSha(sha);
                     hdWhy = hdOk ? "" : "not available for this version of the game";
                 }
@@ -1345,7 +1358,7 @@ static partial class TNPlus
         exeLangDir = dir; exeLang = "";
         try
         {
-            string sha = Sha256(File.ReadAllBytes(Path.Combine(dir, "TNOVA", "__FF.EXE")));
+            string sha = ExeSha(File.ReadAllBytes(Path.Combine(dir, "TNOVA", "__FF.EXE")));
             if (KnownSha(sha)) exeLang = EnglishSha(sha) ? "English" : "French";
         }
         catch { }
@@ -2237,9 +2250,9 @@ static partial class TNPlus
         string exe = Path.Combine(GameDir, "TNOVA", "__FF.EXE");
         if (!File.Exists(exe)) { msg = "TNOVA\\__FF.EXE not found"; return false; }
         byte[] d = File.ReadAllBytes(exe);
-        string sha = Sha256(d);
+        string sha = ExeSha(d);
         if (sha == HD_SHA_READY5 || sha == EN_SHA_READY5) { msg = "ready"; return true; }
-        if (!KnownSha(sha)) { msg = "unknown __FF.EXE (GOG French, GOG English and Steam are supported)"; return false; }
+        if (!KnownSha(sha)) { msg = "unknown __FF.EXE (supported: the English 1.09 game of Steam and GOG, and the French game)"; return false; }
         bool english = EnglishSha(sha);
         uint size = english ? OBJ3_SIZE_EN : OBJ3_SIZE, hd = english ? OBJ3_HD_EN : OBJ3_HD;
         int le = IndexOf(d, new byte[] { (byte)'L', (byte)'E', 0, 0 }, 0);
@@ -2261,8 +2274,8 @@ static partial class TNPlus
             nw.CopyTo(d, o);
             old.CopyTo(orig, o);
         }
-        if (Sha256(orig) != (english ? EN_SHA : HD_SHA_ORIGINAL)) { msg = "unexpected __FF.EXE content"; return false; }
-        if (Sha256(d) != (english ? EN_SHA_READY5 : HD_SHA_READY5)) { msg = "__FF.EXE update failed"; return false; }
+        if (ExeSha(orig) != (english ? EN_SHA : HD_SHA_ORIGINAL)) { msg = "unexpected __FF.EXE content"; return false; }
+        if (ExeSha(d) != (english ? EN_SHA_READY5 : HD_SHA_READY5)) { msg = "__FF.EXE update failed"; return false; }
         string backup = exe + ".tnplus-original";
         try
         {
@@ -2270,7 +2283,7 @@ static partial class TNPlus
             File.WriteAllBytes(exe, d);
         }
         catch (Exception e) { msg = "cannot update __FF.EXE (" + e.Message + ")"; return false; }
-        if (Sha256(File.ReadAllBytes(exe)) != (english ? EN_SHA_READY5 : HD_SHA_READY5)) { msg = "__FF.EXE update failed"; return false; }
+        if (ExeSha(File.ReadAllBytes(exe)) != (english ? EN_SHA_READY5 : HD_SHA_READY5)) { msg = "__FF.EXE update failed"; return false; }
         msg = "prepared (HD memory, far smooth terrain; original kept as __FF.EXE.tnplus-original)";
         return true;
     }
@@ -2286,7 +2299,7 @@ static partial class TNPlus
     {
         string exe = Path.Combine(GameDir, "TNOVA", "__FF.EXE");
         byte[] d = File.ReadAllBytes(exe);
-        string sha = Sha256(d);
+        string sha = ExeSha(d);
         if (sha != HD_SHA_READY5 && sha != EN_SHA_READY5) { msg = "__FF.EXE not prepared"; return false; }
         bool english = sha == EN_SHA_READY5;
         uint hd = english ? OBJ3_HD_EN : OBJ3_HD;

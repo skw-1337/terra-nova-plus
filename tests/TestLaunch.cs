@@ -441,7 +441,7 @@ static partial class TNPlus
                 PutFile(exe, d);
                 string msg;
                 No(PrepareExeForHd(out msg), d.Length + " bytes");
-                Eq("unknown __FF.EXE (GOG French, GOG English and Steam are supported)", msg, d.Length + " bytes: msg");
+                Eq("unknown __FF.EXE (supported: the English 1.09 game of Steam and GOG, and the French game)", msg, d.Length + " bytes: msg");
                 EqBytes(d, File.ReadAllBytes(exe), d.Length + " bytes: __FF.EXE untouched");
                 No(File.Exists(exe + ".tnplus-original"), d.Length + " bytes: no backup");
             }
