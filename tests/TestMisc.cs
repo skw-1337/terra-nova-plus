@@ -332,7 +332,7 @@ static partial class TNPlus
             for (int m = 0; m < 4; m++)
             {
                 SetWideMode(m);
-                Eq(start[m] + ", GOG and Steam, French and English", HdHelp(), "HdHelp with widescreen " + WIDE_NAMES[m]);
+                Eq(start[m] + ", for the English 1.09 game of Steam and GOG, and the French game", HdHelp(), "HdHelp with widescreen " + WIDE_NAMES[m]);
                 Ok(HdHelp().StartsWith(HdName()), "HdHelp starts with HdName (" + WIDE_NAMES[m] + ")");
             }
         }
