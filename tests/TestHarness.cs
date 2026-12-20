@@ -66,7 +66,7 @@ static partial class TNPlus
                     result = RunInDomain(dir, m.Name);
                     DeleteDir(dir);
                 }
-                if (result.StartsWith("SKIP") && windows) result = "FAIL skipped on Windows: " + result.Substring(4).Trim();
+                if (result.StartsWith("SKIP") && windows && !result.StartsWith("SKIP " + NO_GAME_FILES)) result = "FAIL skipped on Windows: " + result.Substring(4).Trim();
                 if (result.StartsWith("PASS")) Console.WriteLine("  ok    " + m.Name);
                 else if (result.StartsWith("SKIP")) { skipped++; Console.WriteLine("  skip  " + m.Name + ": " + result.Substring(4).Trim()); }
                 else
@@ -80,7 +80,7 @@ static partial class TNPlus
             DeleteDir(root);
             Console.WriteLine();
             Console.WriteLine(failed == 0
-                ? "ALL " + (n - skipped) + " TESTS PASSED" + (skipped > 0 ? " (" + skipped + " skipped: Windows only)" : "") + " in " + all.Elapsed.TotalSeconds.ToString("0.0") + " s"
+                ? "ALL " + (n - skipped) + " TESTS PASSED" + (skipped > 0 ? " (" + skipped + " skipped: Windows only, or " + NO_GAME_FILES + ")" : "") + " in " + all.Elapsed.TotalSeconds.ToString("0.0") + " s"
                 : failed + " OF " + n + " TESTS FAILED");
             return failed == 0 && n == tests.Count ? 0 : 1;
         }
@@ -166,6 +166,15 @@ static partial class TNPlus
 
         static void Fail(string what) { throw new Failure(what); }
         static void Skip(string why) { throw new Skipped(why); }
+        // a test that needs real game files the run was not given (a skip on Windows too); a failure when
+        // TNPLUS_REQUIRE_GAME_EXES=1 (release runs: the game files must be there)
+        const string NO_GAME_FILES = "no game files";
+        static void SkipNoGameFiles(string why)
+        {
+            if (Environment.GetEnvironmentVariable("TNPLUS_REQUIRE_GAME_EXES") == "1")
+                Fail(NO_GAME_FILES + " with TNPLUS_REQUIRE_GAME_EXES=1: " + why);
+            throw new Skipped(NO_GAME_FILES + ": " + why);
+        }
         static void Ok(bool cond, string what) { if (!cond) Fail(what); }
         static void No(bool cond, string what) { if (cond) Fail(what); }
 
