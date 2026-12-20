@@ -1024,7 +1024,7 @@ static partial class TNPlus
     {
         return (WideMode() == 3 ? "HD 1280x720 (true 16:9): the 3D view drawn 1280 columns wide and 1.5 x taller, needs a fast PC"
             : WideMode() == 2 ? "HD 848x480 (true 16:9): the 3D view drawn 848 columns wide" : "HD 640x400: the 3D view drawn at twice the width") +
-            ", GOG and Steam, French and English";
+            ", for the English 1.09 game of Steam and GOG, and the French game";
     }
     static string hdCheckedDir = null, hdWhy = "";
     static bool hdOk = false;
