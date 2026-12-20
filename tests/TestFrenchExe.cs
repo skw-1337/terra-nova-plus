@@ -2,7 +2,8 @@
 // changed (FR_ODD_BYTE); the untouched CD exe must be known too, and that byte is never written by the tool.
 // The tests with real exes read them from the folder named by the TNPLUS_GAME_EXES environment variable (FR_CD.EXE,
 // FR_OWNER.EXE, EN.EXE: __FF.EXE of the French CD, the same with 0xC3 at FR_ODD_BYTE, English 1.09). Without it they
-// are skipped. No game file is ever added to the repository.
+// are skipped, or they fail when TNPLUS_REQUIRE_GAME_EXES=1 (set both for a release run). No game file is ever added
+// to the repository.
 using System;
 using System.IO;
 
