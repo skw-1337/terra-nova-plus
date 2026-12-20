@@ -2252,7 +2252,7 @@ static partial class TNPlus
         byte[] d = File.ReadAllBytes(exe);
         string sha = ExeSha(d);
         if (sha == HD_SHA_READY5 || sha == EN_SHA_READY5) { msg = "ready"; return true; }
-        if (!KnownSha(sha)) { msg = "unknown __FF.EXE (GOG French, GOG English and Steam are supported)"; return false; }
+        if (!KnownSha(sha)) { msg = "unknown __FF.EXE (supported: the English 1.09 game of Steam and GOG, and the French game)"; return false; }
         bool english = EnglishSha(sha);
         uint size = english ? OBJ3_SIZE_EN : OBJ3_SIZE, hd = english ? OBJ3_HD_EN : OBJ3_HD;
         int le = IndexOf(d, new byte[] { (byte)'L', (byte)'E', 0, 0 }, 0);
