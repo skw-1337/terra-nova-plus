@@ -616,7 +616,7 @@ static partial class TNPlus
         // ================================================================== the cave pieces (TryPieces tables)
         [Test] static void Data_Pieces_ShapesPerLanguage()
         {
-            string[] names = { "TurretFix", "DescramblerFix", "AshfordFix", "FillerFix", "NativeFixes.Sky", "NativeFixes.Drone", "SMOKE", "SkyPictures" };
+            string[] names = { "TurretFix", "DescramblerFix", "AshfordFix", "FillerFix", "NativeFixes.Sky", "NativeFixes.Drone", "NativeFixes.Sound", "SMOKE", "SkyPictures" };
             uint[][][] ats = { TurretFix.At, DescramblerFix.At, AshfordFix.At, FillerFix.At, NativeFixes.SkyAt, NativeFixes.DroneAt, NativeFixes.SoundAt, SMOKE_AT, SkyPictures.At };
             string[][][] olds = { TurretFix.Old, DescramblerFix.Old, AshfordFix.Old, FillerFix.Old, NativeFixes.SkyOld, NativeFixes.DroneOld, NativeFixes.SoundOld, SMOKE_OLD, SkyPictures.Old };
             string[][][] news = { TurretFix.New, DescramblerFix.New, AshfordFix.New, FillerFix.New, NativeFixes.SkyNew, NativeFixes.DroneNew, NativeFixes.SoundNew, SMOKE_NEW, SkyPictures.New };
@@ -651,10 +651,10 @@ static partial class TNPlus
         // expected empty (Old = zeros), the game code as the game has it
         [Test] static void Data_Pieces_FreeAreaFirstThenHooks()
         {
-            string[] names = { "TurretFix", "DescramblerFix", "AshfordFix", "FillerFix", "NativeFixes.Sky", "NativeFixes.Drone", "SMOKE", "SkyPictures" };
+            string[] names = { "TurretFix", "DescramblerFix", "AshfordFix", "FillerFix", "NativeFixes.Sky", "NativeFixes.Drone", "NativeFixes.Sound", "SMOKE", "SkyPictures" };
             uint[][][] ats = { TurretFix.At, DescramblerFix.At, AshfordFix.At, FillerFix.At, NativeFixes.SkyAt, NativeFixes.DroneAt, NativeFixes.SoundAt, SMOKE_AT, SkyPictures.At };
             string[][][] olds = { TurretFix.Old, DescramblerFix.Old, AshfordFix.Old, FillerFix.Old, NativeFixes.SkyOld, NativeFixes.DroneOld, NativeFixes.SoundOld, SMOKE_OLD, SkyPictures.Old };
-            int[] zones = { TurretFix.Zones, DescramblerFix.Zones, 2, 1, 0, 0, 0, 0 };   // Ashford: code and text; Filler: the pixel loop
+            int[] zones = { TurretFix.Zones, DescramblerFix.Zones, 2, 1, 0, 0, 0, 0, 0 };   // Ashford: code and text; Filler: the pixel loop
             for (int t = 0; t < names.Length; t++)
                 for (int l = 0; l < 2; l++)
                     for (int i = 0; i < ats[t][l].Length; i++)

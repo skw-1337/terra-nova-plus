@@ -1934,7 +1934,7 @@ static partial class TNPlus
                 Eq(p.Old.Length, p.OldEn.Length, "object distance 0x" + p.Fr.ToString("X") + ": French / English");
                 Eq(p.Old.Length / 2, p.New != "" ? p.New.Length / 2 : 6, "object distance 0x" + p.Fr.ToString("X") + ": old / new");
             }
-            string[] names = { "turret", "descrambler", "filler", "ashford", "sky", "drone", "smoke", "sky pictures" };
+            string[] names = { "turret", "descrambler", "filler", "ashford", "sky", "drone", "sound", "smoke", "sky pictures" };
             uint[][][] ats = { TurretFix.At, DescramblerFix.At, FillerFix.At, AshfordFix.At, NativeFixes.SkyAt, NativeFixes.DroneAt, NativeFixes.SoundAt, SMOKE_AT, SkyPictures.At };
             string[][][] olds = { TurretFix.Old, DescramblerFix.Old, FillerFix.Old, AshfordFix.Old, NativeFixes.SkyOld, NativeFixes.DroneOld, NativeFixes.SoundOld, SMOKE_OLD, SkyPictures.Old };
             string[][][] news = { TurretFix.New, DescramblerFix.New, FillerFix.New, AshfordFix.New, NativeFixes.SkyNew, NativeFixes.DroneNew, NativeFixes.SoundNew, SMOKE_NEW, SkyPictures.New };
