@@ -1845,7 +1845,7 @@ static partial class TNPlus
                     SpanGameLeft();
                     RunGameLeft();
                     freelook = noclip = false; blocks.Clear(); frozen = false; Unclip();
-                    hitFixState = 0; physFixState = 0; smokeState = 0; skyFixState = 0; droneFixState = 0; skyPicState = 0; uiFixState = 0; zoomFixState = 0; turretFixState = 0; descrFixState = 0; ashfordState = 0; fillerFixState = 0; irFixState = 0; viewFixState = 0; affineState = 0; smallState = 0; objState = 0; objWritten = null; smoothState = 0; fovState = 0;
+                    hitFixState = 0; physFixState = 0; smokeState = 0; skyFixState = 0; droneFixState = 0; soundFixState = 0; skyPicState = 0; uiFixState = 0; zoomFixState = 0; turretFixState = 0; descrFixState = 0; ashfordState = 0; fillerFixState = 0; irFixState = 0; viewFixState = 0; affineState = 0; smallState = 0; objState = 0; objWritten = null; smoothState = 0; fovState = 0;
                     ringGuardState = 0;
                     keysState = 0; keysActive = false;
                     hdEarly = 0; menuState = 0; menuTries = 0; fovSince = DateTime.MinValue;
@@ -1884,7 +1884,7 @@ static partial class TNPlus
                     uiFixState = TryFix(UIFIX_AT, UIFIX_OLD, UIFIX_NEW, "End-of-mission freeze guard", "no more black screen when a mission ends");
                 if (now - lastCave > 0.5 && (!OptHD || hdState != 0) && (zoomFixState == 0 || (OptHitFix && turretFixState == 0) ||
                     (OptPhysFix && descrFixState == 0) || fillerFixState == 0 || irFixState == 0 || irFixState == 1 || viewFixState == 0 || viewFixState == 1 ||
-                    (OptSpeedFix && affineState == 0) || smallState == 0 || ashfordState == 0 || skyFixState == 0 || droneFixState == 0 || (OptSkyPictures && skyPicState == 0)))
+                    (OptSpeedFix && affineState == 0) || smallState == 0 || ashfordState == 0 || skyFixState == 0 || droneFixState == 0 || soundFixState == 0 || (OptSkyPictures && skyPicState == 0)))
                 {
                     lastCave = now;
                     if (zoomFixState == 0) TryZoomFix();
@@ -1896,7 +1896,7 @@ static partial class TNPlus
                     if (OptSpeedFix && affineState == 0) TryAffineFix();
                     if (smallState == 0) TrySmallViews();
                     if (ashfordState == 0) TryAshfordFix();
-                    if (skyFixState == 0 || droneFixState == 0 || (OptSkyPictures && skyPicState == 0)) TryNativeFixes();
+                    if (skyFixState == 0 || droneFixState == 0 || soundFixState == 0 || (OptSkyPictures && skyPicState == 0)) TryNativeFixes();
                 }
                 bool plain = !Down(VK_MENU) && !Down(VK_CONTROL);   // Alt / Ctrl + key: the game's (Alt+H = hold fire)
 
@@ -2384,17 +2384,20 @@ static partial class TNPlus
     // Clouds jumping while walking, drone damage reading a null energy record: two original bugs found and fixed by
     // Callemann in TNova Native, rewritten in place (tools/native_fixes.py). Mission code: only in a game TN+ started
     // in a fresh DOSBox (InPlaceSafe), where it has not run yet; attached to a running game they stay off.
+    // Sound fix: an original bug that closed the game in a heavy fight, a stereo sound linked to a sound slot that does
+    // not exist when the 16 are taken (tools/native_fixes.py), same rules.
     // Sky pictures (option, on by default): the Earth over the moon base and the night planet's moon kept the pixel
     // count they have in 320x400 whatever the display, a small egg in HD; now drawn at the angular size and the
     // proportions they have in the game's own 320x400 view (tools/sky_pictures_fix.py), same rules as the two above.
-    static int skyFixState = 0, droneFixState = 0, skyPicState = 0;
+    static int skyFixState = 0, droneFixState = 0, soundFixState = 0, skyPicState = 0;
     static void TryNativeFixes()
     {
         if (!FreeAreaReady()) return;
-        if (!InPlaceSafe()) { skyFixState = droneFixState = -1; if (OptSkyPictures) skyPicState = -1; return; }
+        if (!InPlaceSafe()) { skyFixState = droneFixState = soundFixState = -1; if (OptSkyPictures) skyPicState = -1; return; }
         if (OptSkyPictures && skyPicState == 0) skyPicState = TrySkyPictures();
         if (skyFixState == 0) skyFixState = TryPieces(NativeFixes.SkyAt, NativeFixes.SkyOld, NativeFixes.SkyNew, "Sky fix", "the clouds no longer jump while walking");
         if (droneFixState == 0) droneFixState = TryPieces(NativeFixes.DroneAt, NativeFixes.DroneOld, NativeFixes.DroneNew, "Drone damage fix", "no more null record read when a drone is hit");
+        if (soundFixState == 0) soundFixState = TryPieces(NativeFixes.SoundAt, NativeFixes.SoundOld, NativeFixes.SoundNew, "Sound fix", "no more crash when too many sounds play at once");
     }
 
     // The game sizes a sky picture in the pixels of its own 320x400 display (51 x 82 for a 51 x 41 picture, see

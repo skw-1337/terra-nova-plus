@@ -530,6 +530,7 @@ static partial class TNPlus
                 TryNativeFixes();                       // no game start counted for this DOSBox: not in place
                 Eq(-1, skyFixState, "sky fix off");
                 Eq(-1, droneFixState, "drone fix off");
+                Eq(-1, soundFixState, "sound fix off");
                 Ok(PatchIs(g, NativeFixes.SkyAt[1][0], NativeFixes.SkyOld[1][0]), "sky code left as the game has it");
             }
         }
@@ -542,11 +543,14 @@ static partial class TNPlus
                 OptInPlaceAttach = true; pidGames[gamePid] = 1;
                 g.Put(NativeFixes.SkyAt[1][0], NativeFixes.SkyOld[1][0]);     // English then French
                 g.Put(NativeFixes.DroneAt[1][0], NativeFixes.DroneOld[1][0]);
+                g.Put(NativeFixes.SoundAt[1][0], NativeFixes.SoundOld[1][0]);
                 TryNativeFixes();
                 Eq(1, skyFixState, "sky fix");
                 Eq(1, droneFixState, "drone fix");
                 Ok(PatchIs(g, NativeFixes.SkyAt[1][0], NativeFixes.SkyNew[1][0]), "sky code rewritten");
                 Ok(PatchIs(g, NativeFixes.DroneAt[1][0], NativeFixes.DroneNew[1][0]), "drone test rewritten");
+                Eq(1, soundFixState, "sound fix");
+                Ok(PatchIs(g, NativeFixes.SoundAt[1][0], NativeFixes.SoundNew[1][0]), "sound slots checked");
             }
         }
 
@@ -1931,9 +1935,9 @@ static partial class TNPlus
                 Eq(p.Old.Length / 2, p.New != "" ? p.New.Length / 2 : 6, "object distance 0x" + p.Fr.ToString("X") + ": old / new");
             }
             string[] names = { "turret", "descrambler", "filler", "ashford", "sky", "drone", "smoke", "sky pictures" };
-            uint[][][] ats = { TurretFix.At, DescramblerFix.At, FillerFix.At, AshfordFix.At, NativeFixes.SkyAt, NativeFixes.DroneAt, SMOKE_AT, SkyPictures.At };
-            string[][][] olds = { TurretFix.Old, DescramblerFix.Old, FillerFix.Old, AshfordFix.Old, NativeFixes.SkyOld, NativeFixes.DroneOld, SMOKE_OLD, SkyPictures.Old };
-            string[][][] news = { TurretFix.New, DescramblerFix.New, FillerFix.New, AshfordFix.New, NativeFixes.SkyNew, NativeFixes.DroneNew, SMOKE_NEW, SkyPictures.New };
+            uint[][][] ats = { TurretFix.At, DescramblerFix.At, FillerFix.At, AshfordFix.At, NativeFixes.SkyAt, NativeFixes.DroneAt, NativeFixes.SoundAt, SMOKE_AT, SkyPictures.At };
+            string[][][] olds = { TurretFix.Old, DescramblerFix.Old, FillerFix.Old, AshfordFix.Old, NativeFixes.SkyOld, NativeFixes.DroneOld, NativeFixes.SoundOld, SMOKE_OLD, SkyPictures.Old };
+            string[][][] news = { TurretFix.New, DescramblerFix.New, FillerFix.New, AshfordFix.New, NativeFixes.SkyNew, NativeFixes.DroneNew, NativeFixes.SoundNew, SMOKE_NEW, SkyPictures.New };
             for (int t = 0; t < names.Length; t++)
             {
                 Eq(2, ats[t].Length, names[t] + ": two exe");
