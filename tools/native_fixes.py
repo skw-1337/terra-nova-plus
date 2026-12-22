@@ -9,10 +9,12 @@
 #  - stereo sounds: a sound played on two channels takes two of the game's 16 sound slots and links them. When none is
 #    left the slot is -1, and the game linked it all the same: it wrote in front of its tables, then over its own code,
 #    and closed (DOSBox's log: "Illegal read from ..., CS:IP 180:31ee27" first). With a slot missing, the sound that
-#    did start plays alone. (Found by skw's tests, 08/12 and 22/12/2026.)
+#    did start plays alone, and the caller gets its slot (-1, "no sound", when neither did): the game follows and stops
+#    it like any other. (Found by skw's tests, 08/12 and 22/12/2026.)
 # French exe: the same code (sky 0x10 earlier, its variables 0xB0 further; drone readiness at the same address, its
 # table 0xB0 further), found by code signature against the English one.
 #   python native_fixes.py         prints the pieces
+#   python native_fixes.py test    runs the stereo sounds' piece in unicorn, every answer of the two slots, both exes
 #   python native_fixes.py cs      C# table for TN+ (src/TNPlusNative.cs)
 import sys
 from keystone import Ks, KS_ARCH_X86, KS_MODE_32
@@ -25,6 +27,9 @@ SKY_OLD = ('8b54245489c18944245429d1a1{aa}89ca8b5c240cf7ea0facd01089ca01c3a1{b2}
            'a1{ae}f7ea0facd0108b54241429c2')
 DRONE_OLD = '31ffbb01000000668bb8{tab}'
 SOUND_OLD = ('8b4df9c1f9188845f88d048d0000000001c8ba{r1}bb{r0}891485{t1}be{r2}891c85{t0}893485{t2}')
+
+
+SOUND_OUT = 0xE3                 # from the site to the routine's end (mov esp, ebp ...), the slot to give back in al
 
 
 def asm(src, at):
@@ -68,20 +73,71 @@ def build(exe=0):
     '''.format(tab=tab), drone)
     assert len(drone_new) == len(drone_old)
     snd_old = bytes.fromhex(SOUND_OLD.format(r0=le(rout[0]), r1=le(rout[1]), r2=le(rout[2]), t0=le(row), t1=le(row + 4), t2=le(row + 8)))
-    # al: the second sound's slot, [ebp-4]: the first one's (bytes, 0 to 15 or -1); the exit gives back the first one
+    # al: the second sound's slot, [ebp-4]: the first one's (bytes, 0 to 15 or -1). One of the two at -1: straight to the
+    # routine's end with the other one in al (x and -1 = x), nothing linked. edx, ebx and esi are free here: the code
+    # that follows sets them again
     snd_new = asm('''
         mov [ebp - 8], al
         movsx ecx, byte ptr [ebp - 4]
-        or al, cl
+        mov dl, al
+        and al, cl
+        or dl, cl
         js {out}
         lea eax, [ecx + ecx * 4]
-        mov dword ptr [eax * 4 + {t0}], {r0}
-        mov dword ptr [eax * 4 + {t1}], {r1}
-        mov dword ptr [eax * 4 + {t2}], {r2}
-    '''.format(out=snd + 0xE0, t0=row, t1=row + 4, t2=row + 8, r0=rout[0], r1=rout[1], r2=rout[2]), snd)
+        lea eax, [eax * 4 + {t0}]
+        mov dword ptr [eax], {r0}
+        mov dword ptr [eax + 4], {r1}
+        mov dword ptr [eax + 8], {r2}
+    '''.format(out=snd + SOUND_OUT, t0=row, r0=rout[0], r1=rout[1], r2=rout[2]), snd)
     assert len(snd_new) <= len(snd_old)
     snd_new += b'\x90' * (len(snd_old) - len(snd_new))
     return [(sky, sky_old, sky_new)], [(drone, drone_old, drone_new)], [(snd, snd_old, snd_new)]
+
+
+def test():
+    """the stereo sounds' piece as the routine reaches it: with two slots, the same registers and memory as the game's own
+    code; with one or none, nothing written but its own copy of the second slot, and al = the slot that did start or -1"""
+    from unicorn import Uc, UC_ARCH_X86, UC_MODE_32, UC_HOOK_MEM_WRITE
+    from unicorn.x86_const import UC_X86_REG_EAX, UC_X86_REG_EBX, UC_X86_REG_ECX, UC_X86_REG_EDI, UC_X86_REG_EBP, \
+        UC_X86_REG_ESP, UC_X86_REG_EIP
+    FRAME, bad, runs = 0x9000, 0, 0
+    for exe in range(len(EXES)):
+        (site, old, new), = build(exe)[2]
+        row = EXES[exe][7]
+        for first in range(-1, 16):
+            for second in range(-1, 16):
+                seen = []
+                for code in (old, new):
+                    u = Uc(UC_ARCH_X86, UC_MODE_32)
+                    u.mem_map(0, 0x500000)
+                    u.mem_write(site, code)
+                    u.mem_write(FRAME - 0x18, bytes([0xA5]) * 0x18)
+                    u.mem_write(FRAME - 4, bytes([first & 0xFF]))
+                    wrote = set()
+                    u.hook_add(UC_HOOK_MEM_WRITE, lambda uc, kind, at, size, value, w: w.update(range(at, at + size)), wrote)
+                    for r, v in ((UC_X86_REG_EBP, FRAME), (UC_X86_REG_ESP, FRAME - 0x18), (UC_X86_REG_EDI, 0x55),
+                                 (UC_X86_REG_EAX, 0x11223300 | second & 0xFF), (UC_X86_REG_EBX, 0x55), (UC_X86_REG_ECX, 2)):
+                        u.reg_write(r, v)
+                    stop = [site + len(code), site + SOUND_OUT]
+                    n = 0
+                    while u.reg_read(UC_X86_REG_EIP) not in stop and n < 40:
+                        u.emu_start(u.reg_read(UC_X86_REG_EIP) or site, 0, count=1)
+                        n += 1
+                    seen.append((u.reg_read(UC_X86_REG_EIP), u.reg_read(UC_X86_REG_EAX) & 0xFF, u.reg_read(UC_X86_REG_ECX),
+                                 u.reg_read(UC_X86_REG_EDI), u.reg_read(UC_X86_REG_ESP), {a: u.mem_read(a, 1)[0] for a in wrote}))
+                (o_ip, _, o_ecx, o_edi, o_esp, o_mem), (ip, al, ecx, edi, esp, mem) = seen
+                if first >= 0 and second >= 0:
+                    good = (ip, ecx, edi, esp, mem) == (site + len(new), o_ecx, o_edi, o_esp, o_mem) and o_ip == ip and ecx == first \
+                        and all(row <= a < row + 20 * 16 or a == FRAME - 8 for a in mem)
+                else:
+                    good = (ip, al, esp) == (site + SOUND_OUT, (second if first < 0 else first) & 0xFF, FRAME - 0x18) \
+                        and set(mem) <= {FRAME - 8}
+                runs += 1
+                if not good:
+                    bad += 1
+                    print('%s first %d second %d: WRONG %s' % (EXES[exe][0], first, second, seen))
+    print('stereo sounds: %d runs, %d wrong' % (runs, bad))
+    return bad == 0
 
 
 def cs():
@@ -98,6 +154,8 @@ def cs():
 
 
 if __name__ == '__main__':
+    if len(sys.argv) > 1 and sys.argv[1] == 'test':
+        sys.exit(0 if test() else 1)
     if len(sys.argv) > 1 and sys.argv[1] == 'cs':
         sys.stdout.write(cs())
     else:
