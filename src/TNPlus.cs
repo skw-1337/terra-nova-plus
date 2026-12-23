@@ -785,10 +785,28 @@ static partial class TNPlus
     static readonly uint[] PHYSFIX_AT = { 0x3121F7, 0x311F77 };
     static readonly byte[] PHYSFIX_OLD = { 0xEB, 0x06, 0x89, 0x2D }, PHYSFIX_NEW = { 0x31, 0xED, 0x89, 0x2D };
     // Second part: the engine skipped the physics of any frame shorter than 10 ms (carried to the next one), and
-    // above ~80 fps DOSBox gives 8 ms frames: 1 frame in 6 without movement = stutter when walking. Every frame's
-    // remainder is now simulated: cmp ebp,0x28F becomes cmp ebp,0 (0x3121DA French / 0x311F5A English).
+    // above ~80 fps DOSBox gives 8 ms frames: 1 frame in 6 without movement = stutter when walking. The remainder of
+    // a frame is now simulated when it is more than 2 ms: cmp ebp,0x28F becomes cmp ebp,0x83 (0x3121DA French /
+    // 0x311F5A English; 0x10000 = 1 s). The game's clock goes by 4 ms, so no frame is skipped.
+    // It was cmp ebp,0 until 1.2.11, and that could stop the game for good (see the third part): a slice is 1966
+    // where 30 ms are 1966.08, so a long turn (390, 420, 450 ms... the game makes one after P, Ctrl+Esc, No, P, P)
+    // left a remainder of 1 to 3, and speed / slice no longer fits in 32 bits with such a slice.
     static readonly uint[] PHYSFIX2_AT = { 0x3121DA, 0x311F5A };
-    static readonly byte[] PHYSFIX2_OLD = { 0x81, 0xFD, 0x8F, 0x02, 0x00, 0x00 }, PHYSFIX2_NEW = { 0x81, 0xFD, 0x00, 0x00, 0x00, 0x00 };
+    static readonly byte[] PHYSFIX2_OLD = { 0x81, 0xFD, 0x8F, 0x02, 0x00, 0x00 }, PHYSFIX2_NEW = { 0x81, 0xFD, 0x83, 0x00, 0x00, 0x00 };
+    // Third part, and the second never goes in without it: for a body on the ground the engine doubles a limit, 32 at
+    // first, until it is above speed / slice, on each axis (0x312F43 French / 0x312CC3 English). It compares signed
+    // numbers: past 16384 the limit turns negative, then zero, and the loop never ends: the game stands still for good.
+    // The 1996 slices are 10 ms or more: that took 164 m/s (6 m = 1 map unit). With shorter ones a suit that lands on a
+    // slope at 33 m/s (2 ms) or 66 (4 ms) was enough. As unsigned numbers the loops end whatever the speed, and nothing
+    // changes under 16384: setl al (0F 9C C0) becomes setb al (0F 92 C0) in the three loops, same bytes in both exe.
+    static readonly uint[] LANDFIX_AT = { 0x312F74, 0x312CF4 };
+    static readonly byte[] LANDFIX_OLD = LandLoops("0F9CC0"), LANDFIX_NEW = LandLoops("0F92C0");
+    static byte[] LandLoops(string setcc)
+    {
+        // cmp edx,[esi] / [edi] / [ebx], setcc al, and eax,0xFF, je out; then the limit x 2 (16.16), the count + 1, again
+        string loop = setcc + "25FF000000741489D0BA00000200F7EA0FACD01089C2FF0424EBE0";
+        return Hex("3B16" + loop + "3B17" + loop + "3B13" + loop);
+    }
     static int physFixState = 0;
 
     // Idle gestures of the AI suits ran faster at high frame rates (a soldier standing still: 0.012 game units per
@@ -2289,7 +2307,9 @@ static partial class TNPlus
     static void TryPhysFix()
     {
         physFixState = TryFix(PHYSFIX_AT, PHYSFIX_OLD, PHYSFIX_NEW, "Physics speed fix", "walking speed no longer depends on the frame rate");
-        if (physFixState == 1) TryFix(PHYSFIX2_AT, PHYSFIX2_OLD, PHYSFIX2_NEW, "Physics smoothing", "movement on every frame");
+        // (the landing fix first: without it the smoothing's short slices can stop the game)
+        if (physFixState == 1 && TryFix(LANDFIX_AT, LANDFIX_OLD, LANDFIX_NEW, "Landing fix", "a hard landing cannot stop the game") == 1)
+            TryFix(PHYSFIX2_AT, PHYSFIX2_OLD, PHYSFIX2_NEW, "Physics smoothing", "movement on every frame");
         if (physFixState == 1 && TryFix(IDLEFIX2_AT, IDLEFIX2_OLD, IDLEFIX2_NEW, "Idle turn speed", "soldiers turn at the original pace") == 1)
             TryFix(IDLEFIX_AT, IDLEFIX_OLD, IDLEFIX_NEW, "Idle animation fix", "soldiers fidget at the original pace");
     }

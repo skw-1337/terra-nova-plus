@@ -226,11 +226,12 @@ static partial class TNPlus
         {
             g.Put(PHYSFIX_AT[english ? 1 : 0], PHYSFIX_OLD);
             g.Put(PHYSFIX2_AT[english ? 1 : 0], PHYSFIX2_OLD);
+            g.Put(LANDFIX_AT[english ? 1 : 0], LANDFIX_OLD);
             g.Put(IDLEFIX2_AT[0], IDLEFIX2_OLD);        // same place in both exe
             g.Put(IDLEFIX_AT[0], IDLEFIX_OLD);
         }
 
-        [Test] static void Patch_PhysFix_AllFourPartsFrench()
+        [Test] static void Patch_PhysFix_AllPartsFrench()
         {
             using (FakeGame g = new FakeGame())
             {
@@ -238,11 +239,63 @@ static partial class TNPlus
                 string said = PatchSaid(TryPhysFix);
                 Eq(1, physFixState, "state");
                 EqBytes(Bytes("31ED892D"), g.Get(0x3121F7, 4), "remainder cleared: jmp +6 -> xor ebp,ebp");
-                EqBytes(Bytes("81FD00000000"), g.Get(0x3121DA, 6), "cmp ebp,0x28F -> cmp ebp,0");
+                EqBytes(Bytes("81FD83000000"), g.Get(0x3121DA, 6), "cmp ebp,0x28F -> cmp ebp,0x83");
                 EqBytes(IDLEFIX2_NEW, g.Get(0x280CB4, IDLEFIX2_NEW.Length), "idle turn step");
                 EqBytes(IDLEFIX_NEW, g.Get(0x280C58, IDLEFIX_NEW.Length), "idle gesture chance");
-                foreach (string n in new[] { "Physics speed fix ON", "Physics smoothing ON", "Idle turn speed ON", "Idle animation fix ON" }) Has(said, n, "said");
+                foreach (string n in new[] { "Physics speed fix ON", "Landing fix ON", "Physics smoothing ON", "Idle turn speed ON", "Idle animation fix ON" }) Has(said, n, "said");
+                Ok(said.IndexOf("Landing fix ON") < said.IndexOf("Physics smoothing ON"), "the landing fix before the smoothing");
             }
+        }
+
+        // the three loops that could turn for ever compare as unsigned numbers, and the smoothing's short slices never go in
+        // without them
+        [Test] static void Patch_PhysFix_NoSmoothingWithoutTheLandingFix()
+        {
+            uint[] first = { 0x312F74, 0x312CF4 };          // French, English
+            string[] was = { "3B160F9CC0", "3B170F9CC0", "3B130F9CC0" }, want = { "3B160F92C0", "3B170F92C0", "3B130F92C0" };
+            for (int l = 0; l < 2; l++)
+            {
+                physFixState = 0;
+                using (FakeGame g = new FakeGame())
+                {
+                    PatchPhysGame(g, l == 1);
+                    for (uint i = 0; i < 3; i++) EqBytes(Bytes(was[i]), g.Get(first[l] + 0x20 * i, 5), "loop " + i + " as the game has it");
+                    TryPhysFix();
+                    for (uint i = 0; i < 3; i++) EqBytes(Bytes(want[i]), g.Get(first[l] + 0x20 * i, 5), "loop " + i + ": setl -> setb");
+                    int changed = 0;
+                    byte[] now = g.Get(first[l], LANDFIX_OLD.Length);
+                    for (int i = 0; i < now.Length; i++) if (now[i] != LANDFIX_OLD[i]) changed++;
+                    Eq(3, changed, "three bytes and no more");
+                    EqBytes(PHYSFIX2_NEW, g.Get(PHYSFIX2_AT[l], 6), "smoothing");
+                }
+                physFixState = 0;
+                using (FakeGame g = new FakeGame())
+                {
+                    PatchPhysGame(g, l == 1);
+                    g.Put(first[l] + 0x42, "0F9EC0");       // the third loop is not the game's
+                    string said = PatchSaid(TryPhysFix);
+                    Has(said, "Landing fix unavailable", "said");
+                    EqBytes(PHYSFIX2_OLD, g.Get(PHYSFIX2_AT[l], 6), "smoothing left out");
+                    EqBytes(Bytes(was[0]), g.Get(first[l], 5), "no loop changed");
+                    Eq(1, physFixState, "the speed fix all the same");
+                    EqBytes(IDLEFIX_NEW, g.Get(0x280C58, IDLEFIX_NEW.Length), "idle gestures applied anyway");
+                }
+            }
+        }
+
+        // what is left of a turn after its slices of 30 ms, for every length up to a minute: a rest that is played is never
+        // under 2 ms (1 to 3 of 65536 s after 390, 420... ms stopped the game), and no frame of 4 ms or more goes unplayed
+        [Test] static void Patch_PhysFix_NoSliceTooShortNoFrameSkipped()
+        {
+            int limit = BitConverter.ToInt32(PHYSFIX2_NEW, 2), slice = 1966, shortest = int.MaxValue;     // 1966: [0x453991], 0.03 s
+            for (int ms = 1; ms <= 60000; ms++)
+            {
+                int raw = (int)(ms * 65536L / 1000), rest = raw % slice;
+                if (rest > limit) shortest = Math.Min(shortest, rest);
+                if (ms >= 4 && ms < 30) Ok(rest > limit, ms + " ms: played at once");
+            }
+            Ok(shortest * 1000L >= 2 * 65536, "shortest rest played: " + shortest + " of 65536 s");
+            Ok((1L << 32) / shortest * 33 / 65536 < 32768, "speed / slice fits at 33 m/s");
         }
 
         [Test] static void Patch_PhysFix_EnglishAddresses()
@@ -252,11 +305,12 @@ static partial class TNPlus
                 PatchPhysGame(g, true);
                 TryPhysFix();
                 Eq(1, physFixState, "state");
+                EqBytes(LANDFIX_NEW, g.Get(0x312CF4, LANDFIX_NEW.Length), "landing fix at 0x312CF4");
                 EqBytes(PHYSFIX_NEW, g.Get(0x311F77, 4), "physics fix at 0x311F77");
                 EqBytes(PHYSFIX2_NEW, g.Get(0x311F5A, 6), "smoothing at 0x311F5A");
                 EqBytes(IDLEFIX2_NEW, g.Get(0x280CB4, IDLEFIX2_NEW.Length), "idle turn step");
                 EqBytes(IDLEFIX_NEW, g.Get(0x280C58, IDLEFIX_NEW.Length), "idle gesture chance");
-                Ok(g.AllZero(0x3121F7, 4) && g.AllZero(0x3121DA, 6), "French places untouched");
+                Ok(g.AllZero(0x3121F7, 4) && g.AllZero(0x3121DA, 6) && g.AllZero(0x312F74, LANDFIX_NEW.Length), "French places untouched");
             }
         }
 
@@ -1868,7 +1922,7 @@ static partial class TNPlus
             // TryFix / TryPieces / TryHdInject read as many bytes as the new ones and compare them with the old ones: a
             // length mismatch would make a fix never apply (or never be seen as done)
             byte[][][] pairs = { new[] { HITFIX_OLD, HITFIX_NEW }, new[] { PHYSFIX_OLD, PHYSFIX_NEW }, new[] { PHYSFIX2_OLD, PHYSFIX2_NEW },
-                new[] { IDLEFIX_OLD, IDLEFIX_NEW }, new[] { IDLEFIX2_OLD, IDLEFIX2_NEW }, new[] { UIFIX_OLD, UIFIX_NEW } };
+                new[] { LANDFIX_OLD, LANDFIX_NEW }, new[] { IDLEFIX_OLD, IDLEFIX_NEW }, new[] { IDLEFIX2_OLD, IDLEFIX2_NEW }, new[] { UIFIX_OLD, UIFIX_NEW } };
             for (int i = 0; i < pairs.Length; i++) Eq(pairs[i][0].Length, pairs[i][1].Length, "TryFix pair " + i);
             for (int i = 0; i < 3; i++) Eq(SMOOTH_OLD[i].Length, SMOOTH_NEW[i].Length, "smooth " + i);
             foreach (CodePatch p in OBJ_PATCHES)

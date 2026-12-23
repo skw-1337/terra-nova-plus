@@ -194,6 +194,7 @@ static partial class TNPlus
                 w.Add(new Area("HitFix", "step count", HITFIX_AT[lang], HITFIX_OLD.Length));
                 w.Add(new Area("PhysFix", "remainder", PHYSFIX_AT[lang], PHYSFIX_OLD.Length));
                 w.Add(new Area("PhysFix", "short frames", PHYSFIX2_AT[lang], PHYSFIX2_OLD.Length));
+                w.Add(new Area("PhysFix", "landing", LANDFIX_AT[lang], LANDFIX_OLD.Length));
                 w.Add(new Area("PhysFix", "idle chance", IDLEFIX_AT[0], IDLEFIX_OLD.Length));
                 w.Add(new Area("PhysFix", "idle turn", IDLEFIX2_AT[0], IDLEFIX2_OLD.Length));
                 w.Add(new Area("UiFix", "span walk", UIFIX_AT[lang], UIFIX_OLD.Length));
@@ -822,11 +823,11 @@ static partial class TNPlus
         // ================================================================== TNPlus.cs's in-place fixes
         [Test] static void Data_Fixes_LengthsAndPlaces()
         {
-            string[] names = { "HITFIX", "PHYSFIX", "PHYSFIX2", "IDLEFIX", "IDLEFIX2", "UIFIX" };
-            uint[][] ats = { HITFIX_AT, PHYSFIX_AT, PHYSFIX2_AT, IDLEFIX_AT, IDLEFIX2_AT, UIFIX_AT };
-            byte[][] olds = { HITFIX_OLD, PHYSFIX_OLD, PHYSFIX2_OLD, IDLEFIX_OLD, IDLEFIX2_OLD, UIFIX_OLD };
-            byte[][] news = { HITFIX_NEW, PHYSFIX_NEW, PHYSFIX2_NEW, IDLEFIX_NEW, IDLEFIX2_NEW, UIFIX_NEW };
-            int[] places = { 2, 2, 2, 1, 1, 2 };                       // the idle fixes: same place in both executables
+            string[] names = { "HITFIX", "PHYSFIX", "PHYSFIX2", "LANDFIX", "IDLEFIX", "IDLEFIX2", "UIFIX" };
+            uint[][] ats = { HITFIX_AT, PHYSFIX_AT, PHYSFIX2_AT, LANDFIX_AT, IDLEFIX_AT, IDLEFIX2_AT, UIFIX_AT };
+            byte[][] olds = { HITFIX_OLD, PHYSFIX_OLD, PHYSFIX2_OLD, LANDFIX_OLD, IDLEFIX_OLD, IDLEFIX2_OLD, UIFIX_OLD };
+            byte[][] news = { HITFIX_NEW, PHYSFIX_NEW, PHYSFIX2_NEW, LANDFIX_NEW, IDLEFIX_NEW, IDLEFIX2_NEW, UIFIX_NEW };
+            int[] places = { 2, 2, 2, 2, 1, 1, 2 };                       // the idle fixes: same place in both executables
             for (int t = 0; t < names.Length; t++)
             {
                 Eq(places[t], ats[t].Length, names[t] + ": places");
