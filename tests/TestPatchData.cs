@@ -139,6 +139,8 @@ static partial class TNPlus
                 m.Add(new Area("Keys", "data", KB_DATA, (int)(KB_DATA_END - KB_DATA)));
                 m.Add(new Area("Keys", "code", KB_CODE, KB_CODE_HEX.Length / 2));
                 m.Add(new Area("Keys", "sweep", KB_SWEEP, KB_SWEEP_HEX.Length / 2));
+                m.Add(new Area("Coop", "cave", CoopFix.At[g][0], CoopFix.New[g][0].Length / 2));      // (this build only)
+                m.Add(new Area("Coop", "data page", CoopFix.G_ON, 0x1000));
                 return m;
             }
 
@@ -172,6 +174,7 @@ static partial class TNPlus
                 foreach (string[] c in EDGE_CAVES[lang]) b.Add(new Blob("Edge", "cave " + c[0], Convert.ToUInt32(c[0], 16), Hex(c[1])));
                 b.Add(new Blob("Keys", "code", KB_CODE, Hex(KB_CODE_HEX)));
                 b.Add(new Blob("Keys", "sweep", KB_SWEEP, Hex(KB_SWEEP_HEX)));
+                for (int i = 0; i < CoopFix.At[g].Length; i++) b.Add(new Blob("Coop", "piece " + i, CoopFix.At[g][i], Hex(CoopFix.New[g][i])));
                 return b;
             }
 
@@ -214,6 +217,7 @@ static partial class TNPlus
                 w.Add(new Area("Drone", "in place", NativeFixes.DroneAt[g][0], NativeFixes.DroneOld[g][0].Length / 2));
                 w.Add(new Area("Sound", "in place", NativeFixes.SoundAt[g][0], NativeFixes.SoundOld[g][0].Length / 2));
                 w.Add(new Area("SkyPictures", "in place", SkyPictures.At[g][0], SkyPictures.Old[g][0].Length / 2));
+                for (int i = 1; i < CoopFix.At[g].Length; i++) w.Add(new Area("Coop", "hook " + i, CoopFix.At[g][i], CoopFix.Old[g][i].Length / 2));
                 w.Add(new Area("IR", "span entry", IrFix.SiteSpan[g], 6));
                 w.Add(new Area("IR", "affine entry", IrFix.SiteAffine[g], 6));
                 for (int e = 0; e < IrInPlace.At[g].Length; e++) w.Add(new Area("IrInPlace", "entry " + e, IrInPlace.At[g][e], IrInPlace.Size[g][e]));
