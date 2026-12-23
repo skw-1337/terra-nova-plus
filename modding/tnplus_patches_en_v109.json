@@ -244,8 +244,17 @@
    "feature": "physics speed fix",
    "address": "0x311F5A",
    "old": "81FD8F020000",
-   "new": "81FD00000000",
-   "checked": "in memory"
+   "new": "81FD83000000",
+   "checked": "in memory",
+   "note": "a leftover above 0x83 (2 ms) is played at once; 0 up to 1.2.11, which can hang the game (see 0x312CF4)"
+  },
+  {
+   "feature": "physics speed fix",
+   "address": "0x312CF4",
+   "old": "3B160F9CC025FF000000741489D0BA00000200F7EA0FACD01089C2FF0424EBE03B170F9CC025FF000000741489D0BA00000200F7EA0FACD01089C2FF0424EBE03B130F9CC025FF000000741489D0BA00000200F7EA0FACD01089C2FF0424EBE0",
+   "new": "3B160F92C025FF000000741489D0BA00000200F7EA0FACD01089C2FF0424EBE03B170F92C025FF000000741489D0BA00000200F7EA0FACD01089C2FF0424EBE03B130F92C025FF000000741489D0BA00000200F7EA0FACD01089C2FF0424EBE0",
+   "checked": "in memory",
+   "note": "three loops, setl -> setb: past 16384 the signed limit turned negative, then 0, and the loop never ended"
   },
   {
    "feature": "physics speed fix",

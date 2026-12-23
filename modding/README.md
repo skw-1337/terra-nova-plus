@@ -31,6 +31,7 @@ They stay the same from one run to the next with the usual DOSBox setup.
 | Video driver mode | dword at 0x35F8D0 | |
 | Projectile hit test | 0x311553 | step count rounded down: misses above ~30 fps |
 | Physics clock | 0x311F5A, 0x311F77 | leftover time added again every frame |
+| Length of a force | 0x312CC3 | a loop that never ends above 16384 (speed / time step), see Bugs |
 | Entity's PBA number | entry + 0x03 (word) | index of its PBA struct |
 | PBA structs | 0x3A5608 + 0x582 × n | n = entry + 0x03; a second view of the same data starts at 0x3A59D0 |
 | AI soldier brains | 0x3832F0 + 0x14E × s | the player has none; word +0x0B = entity id |
@@ -117,6 +118,12 @@ Patch sites in the game code are listed in the JSON, with the bytes before and a
 - **Walking, jumps and falls get faster with the frame rate** (+65 % at 76 fps). The physics kept a few ms of
   leftover time and added it again every frame. It also skipped frames shorter than 10 ms, so walking stuttered above
   ~80 fps. Fixed at 0x311F5A and 0x311F77.
+- **The game hangs on a hard landing.** For a body on the ground, 0x312CC3 doubles a limit, 32 at first, until it is
+  above speed / time step on each axis. It compares signed 16.16 numbers: past 16384 the limit turns negative, then 0,
+  and the loop never ends. The original steps are 10 ms or more, so it takes 164 m/s (6 m = 1 map unit). Terra Nova
+  Plus also played the short leftovers of a frame, down to 2 ms and less, and a landing on a slope at 33 m/s was
+  enough. The three loops compare unsigned numbers now (0x312CF4), and a leftover of 2 ms or less waits for the next
+  frame. Mind this one if you shorten the physics steps.
 - **Black screen forever at the end of a mission.** The game frees the cockpit's click zones but keeps testing the
   mouse against them for a moment and can loop forever. The zone walk now gives up after 255 steps (0x2F249C).
 - **"ERROR: back_intersect: Too many temporary points!"** with far terrain: the clipping point buffer (800) overflows.
