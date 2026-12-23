@@ -17,6 +17,8 @@
 import json, os, re, struct, sys
 
 from keystone import Ks, KS_ARCH_X86, KS_MODE_32
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import box_fix
 
 EN = '--en' in sys.argv
 OW, OH, OX, KX = 1280, 600, 160, 3            # ecran, decalage du jeu centre (960 = 3 x 320), colonnes 3D par colonne du jeu
@@ -26,7 +28,8 @@ if EN:
     MAP = {int(k, 16): int(v, 16) for k, v in json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'port_en.json'))).items() if v}
     MAP.update({0x2b274a: 0x2b275a, 0x35cdae: 0x35cd8e, 0x44af40: 0x44ae90, 0x44af41: 0x44ae91, 0x44af42: 0x44ae92,
                 0x43e358: 0x43e2a8, 0x2ece04: 0x2ecc24,
-                0x36237e: 0x3622d6, 0x362386: 0x3622de, 0x36238e: 0x3622e6, 0x362396: 0x3622ee})   # projection : hauteur
+                0x36237e: 0x3622d6, 0x362386: 0x3622de, 0x36238e: 0x3622e6, 0x362396: 0x3622ee,   # projection : hauteur
+                **box_fix.EN})
 M = lambda a: MAP.get(a, a)
 
 WMAX, HMAX, HMARGE = OW, OH, 8
@@ -101,7 +104,8 @@ RC = (lambda a: a) if EN else (lambda a: a - 0x10)            # code
 RD = (lambda a: a) if EN else (lambda a: a + 0xB0)            # donnees
 ROWSZ = NROWS * 4
 ROWCPY = ROWTAB + 8 * len(ROW_SITES) + 4
-assert ROWCPY + 12 * len(ROW_ARRAYS) + 4 <= CXTAB
+BOXAT = (ROWCPY + 12 * len(ROW_ARRAYS) + 4 + 15) & ~15   # questions et "Pause" en HD (box_fix.py) : code, jusqu'a CXTAB
+assert BOXAT < CXTAB
 
 ASM = f"""
 check_mode:
@@ -858,6 +862,7 @@ fl_m19:
     call dword ptr [0x35f54c]
     mov dword ptr [{v('HUDW')}], eax
     call clr_hudw
+    call {BOXAT:#x}
     mov dword ptr [{v('FORCE')}], 1
 fl_bufs:
     mov eax, dword ptr [{v('VALID')}]
@@ -2585,7 +2590,7 @@ def assemble():
     ks = Ks(KS_ARCH_X86, KS_MODE_32)
     code = bytes(ks.asm(ASM, CODE)[0])
     labels = {}
-    for name in ('camratio', 'pre', 'post', 'flush', 'occl', 'rainx'):
+    for name in ('camratio', 'pre', 'post', 'flush', 'occl', 'rainx', 'fl_bufs'):
         r = bytes(ks.asm(ASM + '\n    mov eax, %s\n' % name, CODE)[0])
         labels[name] = struct.unpack('<I', r[-4:])[0]
     return code, labels
@@ -2597,8 +2602,12 @@ def call_rel(src, dst):
 
 code, LBL = assemble()
 assert len(code) <= DATA - CODE, len(code)
+BOX_ASM = re.sub(r'0x[0-9a-fA-F]{5,6}', lambda m: '0x%x' % M(int(m.group(), 16)), box_fix.asm(v, True, '%#x' % LBL['fl_bufs']))
+BOX_CODE = bytes(Ks(KS_ARCH_X86, KS_MODE_32).asm(BOX_ASM, BOXAT)[0])
+assert BOXAT + len(BOX_CODE) <= CXTAB, len(BOX_CODE)
 DATA_INIT = bytearray(FIN - DATA)
 DATA_INIT[GP - DATA:GP - DATA + len(GP_BLOB)] = GP_BLOB
+DATA_INIT[BOXAT - DATA:BOXAT - DATA + len(BOX_CODE)] = BOX_CODE
 struct.pack_into('<I', DATA_INIT, V['HSTR'] - DATA, 1)        # HUD etire sur toute la largeur (TN+ : wide_hud)
 _F = ['111101101101111', '010110010010111', '111001111100111', '111001111001111', '101101111001001',
       '111100111001111', '111100111101111', '111001010010010', '111101111101111', '111101111001111']
@@ -2613,6 +2622,8 @@ PATCHES = [
     # les tableaux par colonne : verifies ici, repointes par le jeu au 1er rendu (alloc_all)
 ] + [(M(a), bytes.fromhex(op), bytes.fromhex(op)) for a, o, op in SITES_A + SITES_N + SITES_B + SITES_B4] + [
     (RC(a), bytes.fromhex(op), bytes.fromhex(op)) for a, o, op, t, tg in ROW_SITES] + [
+    # attente de la boucle du jeu (box_fix.py) : verifiee ici, l'appel est pose par le jeu a la 1re copie
+    (*box_fix.check(M), box_fix.check(M)[1]),
     # segment de nuages : compteur 16 bits
     (M(0x2b274a), bytes.fromhex('8ac8c1e51081e60000ffff33c090'), bytes.fromhex('668bc8c1e51081e60000ffff33c0')),
     (M(0x2b276f), bytes.fromhex('fec9'), bytes.fromhex('6649')),

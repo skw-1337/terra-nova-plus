@@ -26,6 +26,7 @@ static partial class TNPlus
 
             internal static void Use(int lang, int variant) { HdPayload.Use(lang == 1, variant > 0, variant == 2); }
             internal static string Of(int lang, int variant) { return LANG[lang] + " " + VARIANT[variant]; }
+            internal static uint BoxWait(int lang) { return lang == 1 ? 0x2DEACAu : 0x2DEC1Au; }     // SITE of tools/box_fix.py
             internal static string X(uint a) { return "0x" + a.ToString("X"); }
 
             internal static bool IsDigit(char c) { return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') || (c >= 'a' && c <= 'f'); }
@@ -185,6 +186,9 @@ static partial class TNPlus
                     Use(lang, v);
                     for (int i = 0; i < HdPayload.PatchAt.Length; i++) w.Add(new Area("HD", VARIANT[v] + " patch " + i, HdPayload.PatchAt[i], HdPayload.PatchOld[i].Length));
                 }
+                // the question boxes: written by the game at its first HD picture (Data_HdPayload_MissionBoxes)
+                w.Add(new Area("HD boxes", "wait of the main loop", BoxWait(lang), 11));
+                w.Add(new Area("HD boxes", "end of its turn", BoxWait(lang) + 11, 5));
                 w.Add(new Area("FOV", "hook", FOV_HOOK[lang], 7));
                 w.Add(new Area("FOV", "scale hook", WIDE_HOOK_B[lang], 5));
                 w.Add(new Area("FOV", "ratio hook", WIDE_HOOK_C[lang], 5));
@@ -1239,14 +1243,15 @@ static partial class TNPlus
                         Eq(HdPayload.PatchOld[i].Length, HdPayload.PatchNew[i].Length, p + ": TryHdInject reads Old's length and compares New with it");
                         Ok(HdPayload.PatchAt[i] >= 0x100000 && HdPayload.PatchAt[i] + (uint)HdPayload.PatchOld[i].Length <= DataKit.FreeStart, p + ": in the game's code");
                         if (!Same(HdPayload.PatchOld[i], HdPayload.PatchNew[i])) differ++;
-                        // 1280x720: some patches only check the opcode of an instruction whose operand the HD code handles
-                        else Ok(HdPayload.PatchOld[i].Length <= 3, p + ": Old = New only for an opcode check (" + HdPayload.PatchOld[i].Length + " bytes)");
+                        // 1280x720: some patches only check the opcode of an instruction whose operand the HD code handles;
+                        // all of them: the code in front of the main loop's wait (Data_HdPayload_MissionBoxes)
+                        else Ok(HdPayload.PatchOld[i].Length <= 3 || HdPayload.PatchAt[i] == DataKit.BoxWait(l) - 9, p + ": Old = New only for an opcode check (" + HdPayload.PatchOld[i].Length + " bytes)");
                         for (int j = i + 1; j < n; j++)
                             No(DataKit.Overlap(HdPayload.PatchAt[i], HdPayload.PatchAt[i] + (uint)HdPayload.PatchOld[i].Length, HdPayload.PatchAt[j], HdPayload.PatchAt[j] + (uint)HdPayload.PatchOld[j].Length), w + ": patches " + i + " and " + j + " overlap");
                     }
                     // all old and all new must not be the same state (TryHdInject tells "to do" from "already active")
                     Ok(differ > 0, w + ": patches that change something: " + differ);
-                    if (v < 2) Eq(n, differ, w + ": every patch changes something");
+                    if (v < 2) Eq(n - 1, differ, w + ": every patch changes something (all but the check in front of the wait)");
                 }
         }
 
@@ -1307,6 +1312,39 @@ static partial class TNPlus
                         calls++;
                     }
                     Ok(calls >= 5, DataKit.Of(l, v) + ": calls into the HD code " + calls);
+                }
+        }
+
+        // The question boxes of a mission in HD (tools/box_fix.py). TN+ only looks at the code in front of the main loop's
+        // wait; the HD code, called once at its first copy, has the game itself write a call to our wait over it.
+        [Test] static void Data_HdPayload_MissionBoxes()
+        {
+            for (int l = 0; l < 2; l++)
+                for (int v = 0; v < 3; v++)
+                {
+                    DataKit.Use(l, v);
+                    string w = DataKit.Of(l, v);
+                    uint wait = DataKit.BoxWait(l);
+                    int at = Array.IndexOf(HdPayload.PatchAt, wait - 9), calls = 0;
+                    Ok(at >= 0, w + ": the code in front of the wait is looked at");
+                    EqBytes(DataKit.Cat(Bytes("803D"), DataKit.Le(l == 1 ? 0x35F3FCu : 0x35F4A4u), Bytes("00740B")), HdPayload.PatchOld[at], w + ": cmp byte ptr [the game is held],0 / je");
+                    Ok(Same(HdPayload.PatchOld[at], HdPayload.PatchNew[at]), w + ": and left as it is");
+                    // mov edx,wait / cmp dword ptr [edx],the start of the game's wait: in the code, in 1280x720 in the data
+                    byte[] start = DataKit.Cat(Bytes("BA"), DataKit.Le(wait), Bytes("813A8D46323B"));
+                    byte[] block = v == 2 ? HdPayload.DataInit : HdPayload.CodeBytes;
+                    int off = IndexOf(block, start, 0);
+                    Ok(off >= 0 && IndexOf(block, start, off + 1) < 0, w + ": the routine that writes the call, once");
+                    uint hook = (v == 2 ? HdPayload.Data : HdPayload.Code) + (uint)off;
+                    for (int i = 0; i + 5 <= HdPayload.CodeBytes.Length; i++)
+                        if (HdPayload.CodeBytes[i] == 0xE8 && DataKit.Rel(HdPayload.Code, HdPayload.CodeBytes, i) == hook) calls++;
+                    Eq(1, calls, w + ": called from one place");
+                    // it writes over the end of the turn as well, right after the wait (a question answered over "Paused"):
+                    // mov edx,end / cmp dword ptr [edx],add esp,4 / pop edi; the routine it leads to comes back 5 bytes further
+                    Ok(IndexOf(block, DataKit.Cat(Bytes("BA"), DataKit.Le(wait + 11), Bytes("813A83C4045F")), off) > off, w + ": the end of the turn, by the same routine");
+                    int back = 0;
+                    for (int i = off; i + 5 <= block.Length; i++)
+                        if (block[i] == 0xE9 && DataKit.Rel(v == 2 ? HdPayload.Data : HdPayload.Code, block, i) == wait + 16) back++;
+                    Eq(1, back, w + ": and back to the game after its five bytes");
                 }
         }
 

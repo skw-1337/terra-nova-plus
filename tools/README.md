@@ -3,6 +3,7 @@
 The Python scripts that generate the machine code in `src/` (each C# payload says which one made it). Comments are in French.
 
 - `hd_mod.py`: the HD mode (640x400, and true 16:9 at 848x480 with `--wide`). `python hd_mod.py export [--en] [--wide]` writes `src/HdPayload*.cs`; without `export` it injects into a running game (through `tnre.py`).
+- `box_fix.py`: the game's question boxes and its pause shown in HD during a mission. Included by `hd_mod.py` and `hd720.py`, `test` runs it in unicorn in the three HD sizes of both games.
 - `port_en.py`, `port_en.json`: the French to English address table used by `hd_mod.py --en`. The table is included. Rebuilding it needs RAM snapshots of both games (`tnre.py snap`) and a disassembly, which aren't shipped.
 - `le.py`: reads the LE executable (`__FF.EXE`) and maps it to the emulated RAM.
 - `kb_cave.py`: the key remapping routine (KEYBOARD tab). Assembles it, tests it in unicorn, writes `kb_cave.json`.
