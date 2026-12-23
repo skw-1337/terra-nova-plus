@@ -487,6 +487,30 @@ static partial class TNPlus
             Eq(0, OptDistance, "view_distance NORMAL");
         }
 
+        // display is not like them: a size written there ("848x480") gave ORIGINAL, the 320x200 game, without a word
+        [Test] static void Ini_Parse_UnknownDisplayGivesHdAndSaysSo()
+        {
+            foreach (string bad in new[] { "848x480", "HD 1280x720", "2", "" })
+            {
+                string line = ("display = " + bad).Trim();
+                IniPut(line, "widescreen = 2");
+                Display = 0; DisplayRefused = "";
+                string said = IniLoad();
+                Eq(2, Display, line + ": HD"); Eq(2, WideMode(), line + ": the next line read");
+                Has(said, "Ignored bad setting: " + line + Environment.NewLine, "message for " + line);
+                Eq(1, IniCount(said, "Ignored bad setting: "), line + ": one message");
+                Eq(line + " in TNPlus.ini is not known, taken as HD (ORIGINAL, 320X400 or HD)", DisplayWarning(), "what the menus say");
+            }
+            // said until the display is chosen, in the window, with a preset or by a file that is right
+            Ok(DisplayRefused != "", "said"); SetGuiDisplay(4); Eq("", DisplayRefused, "display picked in the window");
+            IniPut("display = 848x480"); IniLoad(); Ok(DisplayRefused != "", "said again"); ApplyPreset(1); Eq("", DisplayRefused, "a preset");
+            IniLoad(); SaveSettings(); Eq("HD", IniSavedValue("display"), "saved as HD");
+            string right = IniLoad(); Eq("", right.Trim(), "nothing printed"); Eq("", DisplayRefused, "nothing to say"); Eq(2, Display, "HD");
+            // a long line does not fill the window's
+            IniPut("display = " + new string('x', 300)); IniLoad();
+            Ok(DisplayWarning().Length <= 108, "cut: " + DisplayWarning().Length + " characters");
+        }
+
         [Test] static void Ini_Parse_SwitchesZeroIsOff()
         {
             // the switches are on for anything but 0; invert_y only for 1

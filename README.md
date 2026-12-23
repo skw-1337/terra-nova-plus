@@ -193,7 +193,7 @@ The game folder is detected automatically (**GOG** registry and **Steam** librar
 
 | Key | Default | Meaning |
 |---|---|---|
-| `display` | `HD` | `ORIGINAL`, `320X400` or `HD` (640x400, 848x480 or 1280x720 with `widescreen`) |
+| `display` | `HD` | `ORIGINAL`, `320X400` or `HD` (640x400, 848x480 or 1280x720 with `widescreen`); anything else is taken as `HD` and the launcher says so |
 | `freelook`, `noclip` | `1`, `0` | the launcher options |
 | `shift_run` | `0` | `1` = Shift + a move key runs, without the Bound's leap (Run on Shift) |
 | `terrain_detail` | `SHARPER` | `GAME`, `SHARP` or `SHARPER` |

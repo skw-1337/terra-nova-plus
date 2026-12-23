@@ -597,7 +597,7 @@ static partial class TNPlus
     static int GuiDisplay() { return Display < 2 ? Display : WideMode() == 3 ? 4 : WideMode() == 2 ? 3 : 2; }
     static void SetGuiDisplay(int i)
     {
-        Display = Math.Min(i, 2);
+        Display = Math.Min(i, 2); DisplayRefused = "";
         if (i == 3) SetWideMode(2);
         else if (i == 4) SetWideMode(3);
         else if (WideMode() >= 2) SetWideMode(0);                   // 640x400 / 320x400 have no true 16:9
@@ -656,6 +656,7 @@ static partial class TNPlus
         if (Display == 2 && !hdOk) warn = HdName() + " " + why + ": 320x400 is used.";
         if (LaunchTarget > 0 && !HasDemo(GameDir, LaunchTarget)) warn += (warn == "" ? "" : "  ") + "Demo " + LaunchTarget + " not found in the game folder, see README.";
         if (OptMusic == 3) warn += (warn == "" ? "" : "  ") + (aweRom ? "AWE32 ROM found: AWE32 music on." : "AWE32 ROM not found (awe32.raw next to TNPlus.exe): ROLAND is used.");
+        if (DisplayRefused != "") warn = DisplayWarning() + "." + (warn == "" ? "" : "  " + warn);
         // the ini's game_dir refused while another game was found: said here (the game line shows the game in use)
         if (GameDirSet != "" && GameDir != "") warn = "game_dir refused: " + Middle(GameDirWhy[0], 78) + (warn == "" ? "" : "  " + warn);
         guiWarn.Text = warn.ToUpperInvariant();

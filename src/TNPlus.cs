@@ -1032,6 +1032,7 @@ static partial class TNPlus
         "sharper 320x400, freelook, a bit more view and detail",
         "everything on: HD 1280x720 in true 16:9, far view, max detail" };
     static int Display = 2;                         // 0 original, 1 320x400, 2 HD 640x400
+    static string DisplayRefused = "";              // the ini's display when it is none of the three: HD is used, the menus say so
 
     // HD is 640x400, or DOSBox's VESA 848x480 in true 16:9: the labels follow the settings, the messages what runs
     static string HdName() { return WideMode() == 3 ? "HD 1280x720" : WideMode() == 2 ? "HD 848x480" : "HD 640x400"; }
@@ -1085,7 +1086,7 @@ static partial class TNPlus
 
     static void ApplyPreset(int p)
     {
-        Display = p;                                // 0 original, 1 320x400, 2 HD (falls back to 320x400 by itself)
+        Display = p; DisplayRefused = "";           // 0 original, 1 320x400, 2 HD (falls back to 320x400 by itself)
         OptWide = p == 2;
         OptWideTrue = p == 2;
         OptHd720 = p == 2;                          // BEST: true 16:9 in 1280x720
@@ -1200,6 +1201,7 @@ static partial class TNPlus
             }
             Rule('─');
             // help for the key pressed last, and the warnings that matter
+            if (DisplayRefused != "") Warn(DisplayWarning());
             if (Display == 2 && !hdOkNow) Warn(HdName() + " " + why + ": 320x400 is used");
             if (demoMissing) Warn("demo " + LaunchTarget + " not found in the game folder (see README)");
             switch (lastKey)
@@ -1234,7 +1236,7 @@ static partial class TNPlus
             {
                 case 'P': ApplyPreset(preset < 0 ? 2 : (preset + 1) % 3); break;
                 case 'L': LaunchTarget = (LaunchTarget + 1) % 3; break;
-                case '1': Display = (Display + 1) % 3; break;
+                case '1': Display = (Display + 1) % 3; DisplayRefused = ""; break;
                 case '2': SetWideMode((WideMode() + 1) % 4); break;
                 case '3': OptDetail = (OptDetail + 1) % 3; break;
                 case '4': OptDistance = (OptDistance + 1) % DIST_NAMES.Length; break;
@@ -1501,6 +1503,16 @@ static partial class TNPlus
         if (r == null) Console.WriteLine("Ignored bad setting: " + line);
         return r ?? (chorus ? AWE_CHORUS : AWE_REVERB);
     }
+
+    // the ini's display: a value that is none of the three is taken as HD, the default, and said (it gave ORIGINAL)
+    static int DisplayIni(string value, string line)
+    {
+        int d = Array.IndexOf(DISPLAY_NAMES, value.ToUpperInvariant());
+        DisplayRefused = d < 0 ? "display = " + value : "";
+        if (d < 0) Console.WriteLine("Ignored bad setting: " + line);
+        return d < 0 ? 2 : d;
+    }
+    static string DisplayWarning() { return Middle(DisplayRefused, 40).Trim() + " in TNPlus.ini is not known, taken as HD (ORIGINAL, 320X400 or HD)"; }
 
     static string OnOff(bool b) { return b ? "[ON]" : "[off]"; }
     static string Line(string key, string label, string value) { return "  " + key + "  " + label.PadRight(50) + value; }
@@ -3516,7 +3528,7 @@ static partial class TNPlus
                     case "view_distance": OptDistance = v.ToUpperInvariant() == "MAX" ? 1 : Math.Max(0, Array.IndexOf(DIST_NAMES, v.ToUpperInvariant())); break;
                     case "terrain_detail": OptDetail = Math.Max(0, Array.IndexOf(DETAIL_NAMES, v.ToUpperInvariant())); break;
                     case "force_320x400": oldForce = v != "0"; oldDisplay = true; break;
-                    case "display": Display = Math.Max(0, Array.IndexOf(DISPLAY_NAMES, v.ToUpperInvariant())); haveDisplay = true; break;
+                    case "display": Display = DisplayIni(v, l); haveDisplay = true; break;
                     case "launch": LaunchTarget = Math.Max(0, Array.IndexOf(TARGET_NAMES, v.ToUpperInvariant())); break;
                     case "edition_menu": OptEditionMenu = v != "0"; break;
                     case "skip_intro": OptSkipIntro = v != "0"; break;
