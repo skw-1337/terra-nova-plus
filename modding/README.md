@@ -221,6 +221,11 @@ Patch sites in the game code are listed in the JSON, with the bytes before and a
   drone's weapon, which the generic lookup leaves null, then low memory. A null record now means "not charged",
   counted as an intact weapon. After TNova Native (Callemann), `tools/native_fixes.py`, same conditions.
 
+- **A stereo sound without a free slot writes over memory.** It takes two of the 16 sound slots and links them
+  (0x2EFFFA). With none left the slot is -1, and the game linked it all the same: it wrote in front of its tables,
+  then over its own code. With a slot missing, the sound that did start now plays alone and the caller gets its
+  slot. `tools/native_fixes.py`, same conditions.
+
 - **Thicker smoke** (option, not a bug). A smoke grenade's cloud is the engine's particle system type 11 of the
   table at 0x35C390 (0x44 bytes a type, French exe 0x35C3B0): +0x00 particle count (192), +0x28 / +0x2C life of a
   particle (50 to 120 for one brought back, up to 120 at the start, ~40 a second), +0x40 chance in % that a dead
