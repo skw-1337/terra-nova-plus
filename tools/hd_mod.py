@@ -31,6 +31,7 @@
 import json, os, re, struct, sys
 import numpy as np
 from keystone import Ks, KS_ARCH_X86, KS_MODE_32
+import box_fix
 
 # --en : exe ANGLAIS (GOG EN = Steam). Memes routines, autres adresses : table FR -> EN construite par port_en.py
 # (signatures de code), completee a la main pour les adresses que ses signatures ne couvrent pas (verifiees octet
@@ -46,7 +47,7 @@ MAP = {}
 if EN:
     MAP = {int(k, 16): int(v, 16) for k, v in json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'port_en.json'))).items() if v}
     MAP.update({0x2b274a: 0x2b275a, 0x35cdae: 0x35cd8e, 0x44af40: 0x44ae90, 0x44af41: 0x44ae91, 0x44af42: 0x44ae92,
-                0x43e358: 0x43e2a8, 0x2ece04: 0x2ecc24})
+                0x43e358: 0x43e2a8, 0x2ece04: 0x2ecc24, **box_fix.EN})
 # (0x400020 n'est PAS une adresse : taille du curseur 32x64 passee a 0x2E476C, identique dans les deux exe ;
 #  la decaler de -0xB0 donnait un sous-curseur de -144 x 63 -> plantage au 2e passage en mission)
 M = lambda a: MAP.get(a, a)
@@ -491,6 +492,7 @@ fl_m19:
     call dword ptr [0x35f54c]
     mov dword ptr [{v('XCODE')}], eax
 WIDE_ALLOC
+    call box_hook
     mov dword ptr [{v('FORCE')}], 1
 fl_bufs:
     mov eax, dword ptr [{v('VALID')}]
@@ -679,7 +681,7 @@ sh_hud:
     jb sh_loop
 sh_ret:
     ret
-
+{box_fix.asm(v, WIDE)}
 occl:
     push eax
     mov eax, dword ptr [0x44b250]
@@ -1275,6 +1277,8 @@ if WIDE:
     struct.pack_into('<I', DATA_INIT, V['HSTR'] - DATA, 1)   # vrai 16:9 : HUD etire sur toute la largeur
 
 PATCHES = [
+    # attente de la boucle du jeu (box_fix.py) : verifiee ici, l'appel est pose par le jeu a la 1re copie
+    (*box_fix.check(M), box_fix.check(M)[1]),
     # tableaux par colonne limites a 320 (hd_fix.py)
     (M(0x2a849d), bytes.fromhex('bf') + P(M(0x4238f0)), bytes.fromhex('bf') + P(NEW_A)),
     (M(0x2a84a2), bytes.fromhex('b9') + P(0x500), bytes.fromhex('b9') + P(WMAX * 4)),
