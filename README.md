@@ -26,10 +26,14 @@ Everything happens in memory while you play, except two files: for HD, terrain d
 
 ## 1.2
 
-**Latest: [1.2.10](https://github.com/skw-1337/terra-nova-plus/releases/tag/v1.2.10)**:
-- The game no longer closes by itself in the middle of a mission. In HD, SHARPER (the default) draws the smooth ground less far when the frame rate drops; once in a while that change landed while the game was drawing, and DOSBox closed without a message. Every version since 1.2.0 had it.
-- Launch starts the full game directly, without the Steam / GOG edition's DOS menu, and DOSBox closes when you leave the game. `edition_menu = 1` in TNPlus.ini brings the menu back.
-- `skip_intro = 1` in TNPlus.ini skips the Looking Glass logo and the opening film at the start.
+**Latest: [1.2.12](https://github.com/skw-1337/terra-nova-plus/releases)**, bugfixes:
+- Fixed a freeze on hard landings at a low frame rate, and when unpausing after answering No to "Abort Mission?". Present since 1.1.0 beta 4.
+- Fixed a crash in big fights when all 16 sound slots were in use. This bug was already in the 1996 game.
+- Fixed "Abort Mission?", "Exit Terra Nova?" and "Paused" not showing during a mission in HD.
+
+1.2.11: 13 of the 18 speed fixes of HD 1280x720 also apply to HD 848x480, HD works with the unmodified exe of the French CD, and the message for an unknown exe lists the supported versions.
+
+1.2.10: fixed a crash in the middle of a mission in HD with SHARPER terrain (every version since 1.2.0 had it). The game starts without the Steam / GOG DOS menu (`edition_menu = 1` in TNPlus.ini keeps it), and `skip_intro = 1` skips the Looking Glass logo and the opening film.
 
 1.2.9 made the turrets fire again (since 1.1.0 most of them turned toward you but never fired) and fixed the AWE32 combat music's synth lead, far too loud and reversed between left and right (`awe32_chorus` and `awe32_reverb` in TNPlus.ini).
 
@@ -54,7 +58,7 @@ The 1.2 launcher, with the BEST preset (the default):
 ![Terra Nova Plus launcher](docs/launcher_v12.png)
 
 - **HD 1280x720**: the 3D is drawn 1280 pixels wide and 1.5 times taller, in true 16:9. It's the new BEST preset and the default for a new install. A small frame counter sits top right (`fps_counter = 0` hides it).
-- **Much faster in DOSBox**: a lot of the game's 3D code rewrote itself while running, which DOSBox handles badly. Those spots are fixed, same picture (most of them in 1280x720 only). The default CPU speed is now 1800000. If your PC can't keep up, try HD 848x480 or a lower CPU speed.
+- **Much faster in DOSBox**: a lot of the game's 3D code rewrote itself while running, which DOSBox handles badly. Those spots are fixed, same picture (all of them in 1280x720, most of them in 848x480 since 1.2.11). The default CPU speed is now 1800000. If your PC can't keep up, try HD 848x480 or a lower CPU speed.
 - **No more stair steps on far slopes** (1280x720): the distant ground was shaded in blocks along the terrain grid. It's shaded smoothly now.
 
 ![Far terrain, 1.1.0 and 1.2](docs/v12_terrain.png)
@@ -116,7 +120,7 @@ The turret, descrambler and infrared fixes come from Callemann's [TNova Native](
 ### HD 640x400
 - The 3D view is drawn at twice the width, in the cockpit and in the full-screen view (`G` in game).
 - With Widescreen TRUE the screen is 848x480 and the 3D view 848 columns wide (still 199 rows in the cockpit: the height is the game's 400-line screen, one row in five doubled to reach 480).
-- The game's questions in a mission (abort, quit, mission failed) and its pause (`P`) show in every HD mode.
+- "Abort Mission?", "Exit Terra Nova?" and "Paused" (`P`) show during a mission in every HD mode.
 - Works with the English game (GOG and Steam) and the French game. Not in the demos yet.
 
 ### Terrain detail
@@ -160,8 +164,8 @@ Stereo fix and demos need the tool to start DOSBox (Launch). With **Attach**, ad
 - **Normal view speed fix** (with HD). Same trouble in the normal view: the two routines the game runs for every polygon edge rewrite their own code at each call. TN+ runs its own versions of them instead, placed the same way.
 - **Polygon speed fix** (prepared exe). The routine that fills textured polygons (models, buildings) rewrites an instruction of its pixel loop line after line, and DOSBox ends up running that instruction through its slow interpreter at every pixel. Same for a rounding in the edge set-up. Both are fixed code now: about 5 % more fps where models fill the screen.
 - **Smoother walking** (beta 4, part of the physics fix). The physics skipped any frame shorter than 10 ms; above ~80 fps DOSBox gives 8 ms frames, so one frame in six had no movement and walking stuttered. No frame is skipped now.
-- **Landing freeze fix** (part of the physics fix). With those shorter steps, a suit landing hard on a slope could lock the game up for good, and so could answering No to the abort question while paused, then unpausing. A loop of the physics went past its largest number and never ended. It always ends now, and steps too short to matter wait for the next frame.
-- **Sound crash fix** (on by default, when TN+ starts the game). The game has 16 sound slots. With all of them busy, in a big fight, a stereo sound was linked to a slot that does not exist: the game wrote over its own memory and could close some time later. An original bug. A sound that finds one slot out of two now plays on its own.
+- **Landing freeze fix** (part of the physics fix). TN+ could run physics steps of 2 ms or less. On a hard landing at a low frame rate, or when unpausing after answering No to "Abort Mission?", a value overflowed and left the game in an infinite loop. The loop now always ends, and steps of 2 ms or less are added to the next frame instead.
+- **Sound crash fix** (always on, when TN+ starts the game). The game has 16 sound slots. With all of them in use, in a big fight, a stereo sound was linked to a slot that doesn't exist and corrupted memory, which could crash the game. This bug was already in the 1996 game. A stereo sound takes two slots: if it only gets one, it now plays from that one.
 - **Object distance** (beta 4, GAME / FAR / MAX, MAX by default). Bushes, trees and rocks were only drawn within 20 terrain cells whatever the detail setting, and units and buildings within a range per type (20 cells for PBAs). FAR draws scenery up to 30 cells and doubles the ranges, MAX goes to 40 cells and triples them (120 cells at most). The engine's fixed-size object list and the limits of its entity walk are raised first so the extra objects fit. The game has no model LOD to improve: objects are always drawn with the same model.
 
 ### Small stuff
@@ -193,14 +197,14 @@ The game folder is detected automatically (**GOG** registry and **Steam** librar
 
 | Key | Default | Meaning |
 |---|---|---|
-| `display` | `HD` | `ORIGINAL`, `320X400` or `HD` (640x400, 848x480 or 1280x720 with `widescreen`); anything else is taken as `HD` and the launcher says so |
+| `display` | `HD` | `ORIGINAL`, `320X400` or `HD` (640x400, 848x480 or 1280x720 with `widescreen`); an unknown value falls back to `HD`, with a warning in the launcher |
 | `freelook`, `noclip` | `1`, `0` | the launcher options |
 | `shift_run` | `0` | `1` = Shift + a move key runs, without the Bound's leap (Run on Shift) |
 | `terrain_detail` | `SHARPER` | `GAME`, `SHARP` or `SHARPER` |
 | `terrain_fps` | `60` | SHARPER in HD: frame rate it keeps by drawing the smooth terrain less far, `0` = always 48 cells |
 | `widescreen` | `3` | `0` off, `1` stretched, `2` true 16:9 in 848x480 (HD), `3` true 16:9 in 1280x720 (HD) |
 | `fps_counter` | `1` | 1280x720: small frame counter top right |
-| `speed_fixes` | `1` | HD: the speed fixes in the game's 3D code (the polygon ones in every HD mode, all of them and the smooth far slopes in 1280x720), `0` = leave the game's code as it is |
+| `speed_fixes` | `1` | HD: the speed fixes in the game's 3D code (the polygon ones in every HD mode, 13 of the 18 others in 848x480, all of them and the smooth far slopes in 1280x720), `0` = leave the game's code as it is |
 | `small_views` | `1` | 1280x720: the cockpit cameras drawn in HD |
 | `update_check` | `1` | the launcher asks GitHub for the latest release number at start-up and shows UP TO DATE or UPDATE (click opens the download page), `0` = no check |
 | `wide_hud` | `1` | true 16:9: `1` cockpit and HUD stretched to the full width, `0` centred at their own proportions |
@@ -300,8 +304,8 @@ It builds `tests\TNPlusTests.exe` from the same sources as `TNPlus.exe` (the one
 | Field of view | every camera is set up by one routine from its zoom (focal lengths, culling angles, view matrix, the 3D library's projection); the stock view is 2·atan(1 / 1.1·zoom) = 84.5°. A hook gives the main camera an effective zoom = zoom × 1 / (1.1·tan(FOV/2)), so every zoom level follows; the terrain rings keep the raw zoom. The polygon terrain is built in 3 sectors of 45° around the heading: a second hook lowers the angle that builder sees to what its window covers, otherwise views wider than 90° facing a diagonal lost most of the ground. |
 | Widescreen | DOSBox is started with `aspect = stretch`. Every camera's vertical scale ×4/3 and the 3D library's pixel ratio ×3/4 (hooks in the camera setup and the renderer): correct proportions in every view, small cockpit cameras included. The main view gets 33 % more width through its effective zoom, so the terrain culling follows the screen edges (the old way, a global pixel ratio, left the polygon terrain short of the edges; it is kept as a fallback). |
 | 1280x720 | the driver's 640x400 entry is switched to DOSBox's VESA 1280x960 mode, cut to 600 lines, which DOSBox shows stretched to 1280x720. The 3D is drawn at 3 times the game's columns (1280 with the sides) and 1.5 times its rows; its buffers and the engine's per-column tables are allocated in the game's heap at the first frame. The cockpit cameras get the same, in slots of their own. |
-| Questions in a mission (HD) | while the game waits for an answer ("Abort Mission?") or is paused, its main loop leaves out the frame routine, the one that shows our HD picture: the box was drawn in the game's own screen and stayed there. Each turn of that loop ends with a wait; it is now ours and shows the screen meanwhile. So does the end of each turn once a question asked over the pause has been answered: the game stays paused but no longer waits there. Both are written by the game itself, at its first HD picture. |
-| Speed fixes (1280x720) | DOSBox runs some instructions through its slow interpreter (SETcc, REPE CMPSB, an opcode the game rewrites at every line), and some loops cost several translated blocks per pixel. The game rewrites those spots itself at its first 3D frame, each group checked first. Same pixels. |
+| Boxes in a mission (HD) | while "Abort Mission?", "Exit Terra Nova?" or "Paused" is up, the game's main loop skips its frame routine. TN+ copied the game's screen into the HD picture from that routine only, so the box was drawn but never copied. Each turn of the loop ends with a wait of up to 50 ms: it is replaced by one that also copies the screen, about 60 times a second. After a box is answered while the game is paused, the loop skips that wait too, so the copy is also done at the end of the turn. The game writes both hooks itself, at its first HD picture. |
+| Speed fixes (18 in 1280x720, 13 of them in 848x480) | DOSBox runs some instructions through its slow interpreter (SETcc, REPE CMPSB, an opcode the game rewrites at every line), and some loops cost several translated blocks per pixel. The game rewrites those spots itself at its first 3D frame, each group checked first. Same pixels. |
 | Far terrain shading (1280x720) | beyond the polygon ring the ground is drawn in columns, shaded across but flat down each column, so the shade jumped at each ring edge. It is now interpolated down each column too. |
 | True 16:9 (848x480) | the game's driver sets its 640x400 mode through a table of VESA modes: that entry is switched to DOSBox's 848x480 (`vesa_modes = all`), and the scan line set to 848 right after the game switches (its own call asks for 640). The HD composition stretches the 320x400 game screen to 848 columns (one row in five doubled, 400 to 480 rows) and, wherever the game shows the 3D, takes the pixel of the main view, drawn 848 columns wide, at the same column (`wide_hud = 0`: game screen in the middle at x2, black above and below the 3D on the sides). The engine takes its horizontal scale from the drawing width, so on its own that only stretched the picture (and buildings, drawn by the 3D library with their own scale, slid on the ground); the main camera gets the same correction as stretched 16:9 with F = 2 x its canvas width / 848 (298 in the cockpit, 320 in the full view): vertical scale x1/F at its set-up and zoom x F, while the library's pixel ratio stays the game's (its horizontal object scale works out from the canvas height, so objects sit right on the terrain), so the centre is the usual HD view and the sides show more of the world (the polygon terrain builder is limited to its 135° window). The engine's per-column tables are enlarged to 848 columns, which is why `__FF.EXE` gets 24 KB of extra memory now (16 KB before). |
 | Menus in true 16:9 | the game's 2D library calls an optional routine of its video driver after every mode change, an empty slot in the driver's table. A routine of ours goes there. For the 640x480 mode of the menus it switches the driver's VESA number to DOSBox's 848x480, has the driver set the mode again, sets the scan line to 848 and gives the library a screen that starts 104 pixels in, so the game draws its 640x480 picture in the middle. The video player has its own small mode table, which gets the same, and colour 0 is kept black on those screens (the bars are made of it, and a few menu palettes have a dark blue there). Only the game's data is changed, none of its code; the routine sits in the unused end of the last code page and is written before the game's first screen. |

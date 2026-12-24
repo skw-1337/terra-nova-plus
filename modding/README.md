@@ -121,7 +121,7 @@ Patch sites in the game code are listed in the JSON, with the bytes before and a
 - **The game hangs on a hard landing.** For a body on the ground, 0x312CC3 doubles a limit, 32 at first, until it is
   above speed / time step on each axis. It compares signed 16.16 numbers: past 16384 the limit turns negative, then 0,
   and the loop never ends. The original steps are 10 ms or more, so it takes 164 m/s (6 m = 1 map unit). Terra Nova
-  Plus also played the short leftovers of a frame, down to 2 ms and less, and a landing on a slope at 33 m/s was
+  Plus also played the short leftovers of a frame, down to 2 ms and less, and then a landing at 33 m/s was
   enough. The three loops compare unsigned numbers now (0x312CF4), and a leftover of 2 ms or less waits for the next
   frame. Mind this one if you shorten the physics steps.
 - **Black screen forever at the end of a mission.** The game frees the cockpit's click zones but keeps testing the
