@@ -74,11 +74,18 @@ Your saves are copied before each game, in the `save backups` folder. The game f
 - [How it works, and how to build it](docs/TECHNICAL.md)
 - [Modding notes](modding/): addresses, patches and bugs of the 1996 game
 
+## Thanks
+
+- **zjorz**, for the ideas and all the feedback on TTLG, AWE32 music included
+- **Callemann**, for [TNova Native](https://github.com/Murplugg/Terra-Nova-SFC-improved) (MIT): the turret, descrambler, infrared, drone damage and Ashford fixes come from there
+- **rfnagel** and **ripsaw8080**, for the reversed stereo fix
+- **trevorbonas** and **MinnieTheMoocher**, for reporting bugs
+- **Takashi Iwai**, for [awesfx](https://github.com/tiwai/awesfx), which the AWE32 music conversion is based on
+- the [DOSBox Staging](https://www.dosbox-staging.org) team
+
 ## Credits
 
 Made by skw-1337, with the help of Claude Code (an AI coding tool) for the reverse engineering and the code.
-
-The turret, descrambler and infrared fixes come from Callemann's [TNova Native](https://github.com/Murplugg/Terra-Nova-SFC-improved) (MIT).
 
 The game belongs to its owners (Looking Glass Technologies / Night Dive Studios). No game files are included.
 
