@@ -79,7 +79,7 @@ Your saves are copied before each game, in the `save backups` folder. The game f
 - **zjorz**, for the ideas and all the feedback on TTLG, AWE32 music included
 - **Callemann**, for [TNova Native](https://github.com/Murplugg/Terra-Nova-SFC-improved) (MIT): the turret, descrambler, infrared, drone damage and Ashford fixes come from there
 - **rfnagel** and **ripsaw8080**, for the reversed stereo fix
-- **trevorbonas** and **MinnieTheMoocher**, for reporting bugs
+- **trevorbonas**, **MinnieTheMoocher** and **Dabaman**, for reporting bugs
 - **Takashi Iwai**, for [awesfx](https://github.com/tiwai/awesfx), which the AWE32 music conversion is based on
 - the [DOSBox Staging](https://www.dosbox-staging.org) team
 
