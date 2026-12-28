@@ -222,6 +222,34 @@ static partial class TNPlus
             }
         }
 
+        // the game's wait for the turn of the screen (fades) counts three of them when DOSBox's screen is three times faster
+        [Test] static void Patch_Fades_ThreeTurnsOfTheScreen()
+        {
+            for (int l = 0; l < 2; l++)                 // English, French
+                using (FakeGame g = new FakeGame())
+                {
+                    uint at = l == 0 ? 0x2E421Cu : 0x2E435Cu, driver = l == 0 ? 0x44B19Cu : 0x44B24Cu;
+                    string load = "A1" + BitConverter.ToString(BitConverter.GetBytes(driver)).Replace("-", ""), rest = "FF501C85C075F4" + load + "FF501C85C074F4C3";
+                    g.Put(at, load + rest);
+                    retraceState = 0; PatchSaid(TryRetrace);
+                    Eq(0, retraceState, "the free area is not there yet: again later"); EqBytes(Bytes(load + rest), g.Get(at, 25), "untouched");
+                    g.PutUInt(l == 0 ? HdPayloadEn.PoolVar : HdPayloadFr.PoolVar, HdPayloadFr.PoolBase);
+                    PatchSaid(TryRetrace);
+                    Eq(1, retraceState, "state");
+                    byte[] j = g.Get(at, 25), c = g.Get(RETRACE_CAVE, 19), e = g.Get(RETRACE_END, 9);
+                    Eq((byte)0xE9, j[0], "jmp"); Eq((int)RETRACE_CAVE, (int)at + 5 + BitConverter.ToInt32(j, 1), "to the cave");
+                    EqBytes(Bytes(rest), Slice(j, 5, 20), "the rest as it was: a wait under way ends in it");
+                    EqBytes(Bytes("52 66BADA03 B4"), Slice(c, 0, 6), "edx kept, port 3DA, ah =");
+                    Eq((byte)SCREEN_TURNS, c[6], "as many turns as DOSBox makes for one of 1996");
+                    EqBytes(Bytes("ECA80875FB ECA80874FB EB"), Slice(c, 7, 11), "until bit 3 falls, until it rises, on to the end");
+                    Eq((int)RETRACE_END, (int)RETRACE_CAVE + 19 + (sbyte)c[18], "the end");
+                    EqBytes(Bytes("FECC 75"), Slice(e, 0, 3), "one less, again"); Eq((int)RETRACE_CAVE + 7, (int)RETRACE_END + 4 + (sbyte)e[3], "from the first wait");
+                    EqBytes(Bytes("5A 6A01 58 C3"), Slice(e, 4, 5), "edx, eax = 1 as the game's routine gave, back");
+                    string said = PatchSaid(() => { retraceState = 0; TryRetrace(); });
+                    Eq(1, retraceState, "TN+ opened again"); Eq("", said, "nothing said twice");
+                }
+        }
+
         static void PatchPhysGame(FakeGame g, bool english)
         {
             g.Put(PHYSFIX_AT[english ? 1 : 0], PHYSFIX_OLD);
@@ -312,6 +340,68 @@ static partial class TNPlus
                 EqBytes(IDLEFIX_NEW, g.Get(0x280C58, IDLEFIX_NEW.Length), "idle gesture chance");
                 Ok(g.AllZero(0x3121F7, 4) && g.AllZero(0x3121DA, 6) && g.AllZero(0x312F74, LANDFIX_NEW.Length), "French places untouched");
             }
+        }
+
+        // the jets by the clock: what is left under 5 ms of a turn waits; without them, and in a game that has it already, as it was
+        [Test] static void Patch_PhysFix_SmoothingWithTheJets()
+        {
+            byte[][] with = { PHYSFIX2_JETS, PHYSFIX2_NEW };
+            try
+            {
+                foreach (bool english in new[] { false, true })
+                    foreach (int first in new[] { 28, 0 })
+                        using (FakeGame g = new FakeGame())
+                        {
+                            uint at = PHYSFIX2_AT[english ? 1 : 0]; byte[] its = with[first > 0 ? 0 : 1];
+                            PatchPhysGame(g, english);
+                            OptJets = first; physFixState = 0;
+                            Has(PatchSaid(TryPhysFix), "Physics smoothing ON", "said");
+                            EqBytes(its, g.Get(at, 6), "jets = " + first);
+                            foreach (int then in new[] { 0, 28 })
+                            {
+                                OptJets = then; physFixState = 0;
+                                Eq("", PatchSaid(TryPhysFix), "opened again: quiet");
+                                Eq(1, physFixState, "opened again");
+                                EqBytes(its, g.Get(at, 6), "jets = " + first + ", then " + then + ": DOSBox would not see another number");
+                            }
+                        }
+            }
+            finally { OptJets = 0; }
+        }
+
+        // the jump jets by the clock (ini jets): the number is in the compare, TN+ opened again leaves this game's number
+        [Test] static void Patch_Jets_KickEverySoManyMs()
+        {
+            using (FakeGame g = new FakeGame())
+            {
+                g.Put(0x288F4A, "8A42033C01720F770D668B1A4366891A6683FB02"); g.Put(0x288F68, "66C7020000");
+                OptJets = JETS_1996;
+                string said = PatchSaid(TryJets);
+                Eq(1, jetsState, "state"); Has(said, "Jump jets ON", "said"); Has(said, "80 ms", "said");
+                EqBytes(Bytes("807A0301740766C7025800EB0966011A66833A50"), g.Get(0x288F4A, 20), "80 ms");
+                EqBytes(Bytes("66832A5090"), g.Get(0x288F68, 5), "80 ms, after a kick");
+                OptJets = 28; jetsState = 0;
+                Eq("", PatchSaid(TryJets), "opened again: quiet");
+                Eq(1, jetsState, "opened again");
+                Eq(80, g.Get(0x288F4A + 19, 1)[0], "DOSBox would not see another number: the game keeps the first");
+                EqBytes(Bytes("66832A5090"), g.Get(0x288F68, 5), "there too");
+            }
+            foreach (string[] two in new[] { new[] { "8A42033C01720F770D668B1A4366891A6683FB03", "66C7020000" }, new[] { "8A42033C01720F770D668B1A4366891A6683FB02", "66C7020100" } })
+                using (FakeGame g = new FakeGame())
+                {
+                    g.Put(0x288F4A, two[0]); g.Put(0x288F68, two[1]);        // one of the two is not the game's
+                    OptJets = 80; jetsState = 0;
+                    Has(PatchSaid(TryJets), "Jump jets unavailable", "said");
+                    Eq(-1, jetsState, "unknown bytes"); EqBytes(Bytes(two[0]), g.Get(0x288F4A, 20), "nothing written"); EqBytes(Bytes(two[1]), g.Get(0x288F68, 5), "nothing written there");
+                }
+        }
+
+        [Test] static void Patch_Jets_WhatTheIniSays()
+        {
+            string[] said = { "80", "0", "", "-5", "off", "3", "120", "500", "1" };
+            int[] ms = { 80, 0, 0, 0, 0, 8, 120, 120, 8 };
+            for (int i = 0; i < said.Length; i++) Eq(ms[i], JetsMs(said[i]), "jets = " + said[i]);
+            for (int m = 8; m <= 120; m++) Ok(JetsNew(m)[19] == m && JetsNew(m)[9] == m + 8 && JetsNew(m).Length == JETS_OLD.Length && Jets2New(m)[3] == m && Jets2New(m).Length == JETS2_OLD.Length, "one byte holds " + m);
         }
 
         [Test] static void Patch_PhysFix_UnknownMainPartStopsTheChain()
@@ -502,6 +592,52 @@ static partial class TNPlus
             }
         }
 
+        [Test] static void Patch_ColumnFix_BothExesWithoutAFreshGameOrHd()
+        {
+            for (int l = 0; l < 2; l++)
+                foreach (bool hd in new[] { false, true })
+                    using (FakeGame g = new FakeGame())
+                    {
+                        PatchPool(g, l == 0);
+                        OptHD = hd; hdState = hd ? 1 : -1; OptSpeedFix = false; columnState = 0;   // no switch turns it off
+                        for (int i = 0; i < 3; i++) g.Put(ColumnFix.At[l][i], ColumnFix.Old[l][i]);
+                        string said = PatchSaid(TryColumnFix);
+                        Eq(1, columnState, "exe " + l + ": state");
+                        for (int i = 0; i < 3; i++)
+                        {
+                            Ok(PatchIs(g, ColumnFix.At[l][i], ColumnFix.New[l][i]), "exe " + l + ", place " + i);
+                            uint end = ColumnFix.At[l][i] + (uint)ColumnFix.Old[l][i].Length / 2;
+                            Ok(g.AllZero(ColumnFix.At[l][i] - 8, 8) && g.AllZero(end, 8), "exe " + l + ", place " + i + ": nothing else written");
+                        }
+                        Has(said, "Landing freeze fix ON", "said");
+                        columnState = 0;
+                        Eq("", PatchSaid(TryColumnFix), "TN+ opened again: already there, nothing said");
+                        Eq(1, columnState, "exe " + l + ": still on");
+                    }
+        }
+
+        [Test] static void Patch_ColumnFix_OtherBytesQuietlyOff()
+        {
+            using (FakeGame g = new FakeGame())
+            {
+                columnState = 0;
+                Eq("", PatchSaid(TryColumnFix), "the game's memory is not ready: nothing said");
+                Eq(0, columnState, "looked at again later");
+            }
+            for (int l = 0; l < 2; l++)
+                for (int odd = 0; odd < 3; odd++)
+                    using (FakeGame g = new FakeGame())
+                    {
+                        PatchPool(g, l == 0); columnState = 0;
+                        for (int i = 0; i < 3; i++) g.Put(ColumnFix.At[l][i], ColumnFix.Old[l][i]);
+                        byte[] last = Hex(ColumnFix.Old[l][odd]); last[last.Length - 1] ^= 1;
+                        g.Put(ColumnFix.At[l][odd], last);
+                        Eq("", PatchSaid(TryColumnFix), "nothing said");
+                        Eq(-1, columnState, "exe " + l + ", place " + odd + ": state");
+                        for (int i = 0; i < 3; i++) if (i != odd) Ok(PatchIs(g, ColumnFix.At[l][i], ColumnFix.Old[l][i]), "exe " + l + ", place " + i + " left as the game has it");
+                    }
+        }
+
         [Test] static void Patch_AshfordFix_FrenchDeceased()
         {
             using (FakeGame g = new FakeGame())
@@ -531,6 +667,8 @@ static partial class TNPlus
                 Eq(-1, skyFixState, "sky fix off");
                 Eq(-1, droneFixState, "drone fix off");
                 Eq(-1, soundFixState, "sound fix off");
+                Eq(-1, pauseFixState, "pause fix off");
+                Eq(-1, clockFixState, "clock fix off");
                 Ok(PatchIs(g, NativeFixes.SkyAt[1][0], NativeFixes.SkyOld[1][0]), "sky code left as the game has it");
             }
         }
@@ -552,6 +690,68 @@ static partial class TNPlus
                 Eq(1, soundFixState, "sound fix");
                 Ok(PatchIs(g, NativeFixes.SoundAt[1][0], NativeFixes.SoundNew[1][0]), "sound slots checked");
             }
+        }
+
+        // the two places where a question of the game is answered No, both exes; and pause_fix = 0
+        [Test] static void Patch_PauseFix_BothLanguagesAndSwitch()
+        {
+            uint[][] at = { new uint[] { 0x245804, 0x24589E }, new uint[] { 0x24586F, 0x245909 } };        // English, French
+            for (int n = 0; n < 4; n++)
+                using (FakeGame g = new FakeGame())
+                {
+                    int l = n % 2;
+                    bool on = n < 2;
+                    PatchPool(g, l == 0);
+                    OptInPlaceAttach = true; pidGames[gamePid] = 1; pauseFixState = 0; OptPauseFix = on;
+                    for (int i = 0; i < 2; i++) g.Put(at[l][i], NativeFixes.PauseOld[l][i]);
+                    string said = PatchSaid(TryNativeFixes);
+                    Eq(on ? 1 : 0, pauseFixState, "exe " + l + ": state");
+                    Eq(on, said.Contains("Pause fix ON"), "exe " + l + ": said");
+                    for (int i = 0; i < 2; i++)
+                        Ok(PatchIs(g, at[l][i], (on ? NativeFixes.PauseNew : NativeFixes.PauseOld)[l][i]), "exe " + l + ", place " + i);
+                    // no byte of the handler around them: what comes before the key's, and its shared end after the click's
+                    Ok(g.AllZero(at[l][0] - 8, 8) && g.AllZero(at[l][0] + 28, (int)(at[l][1] - at[l][0] - 28)) && g.AllZero(at[l][1] + 28, 8), "exe " + l + ": nothing else written");
+                }
+        }
+
+        // the armour that comes back (suits, tanks) by the clock: ini armour_back, and always with the jets by the clock (ini
+        // jets); what the jets burn: only with those jets. Both exes, each with its own code
+        [Test] static void Patch_ClockFix_ArmourAloneOrWithTheJets()
+        {
+            uint[] at = { 0x289FFF, 0x28E95B, 0x28911E };                                                   // the same places in both
+            try
+            {
+                for (int n = 0; n < 8; n++)
+                    using (FakeGame g = new FakeGame())
+                    {
+                        int l = n & 1, jets = (n & 2) != 0 ? 28 : 0;                                        // English, French
+                        bool armour = (n & 4) != 0;
+                        int asked = jets > 0 ? 3 : armour ? 2 : 0;
+                        string what = "jets = " + jets + ", armour_back = " + (armour ? 1 : 0) + ", exe " + l;
+                        PatchPool(g, l == 0);
+                        OptInPlaceAttach = true; pidGames[gamePid] = 1; clockFixState = 0; OptJets = jets; OptArmourBack = armour;
+                        for (int i = 0; i < 3; i++) { Eq(at[i], NativeFixes.ClockAt[l][i], "place " + i); g.Put(at[i], NativeFixes.ClockOld[l][i]); }
+                        string said = PatchSaid(TryNativeFixes);
+                        Eq(asked > 0 ? 1 : 0, clockFixState, what + ": state");
+                        Eq(asked > 0, said.Contains("Clock fix ON: armour comes back"), what + ": said");
+                        Eq(asked > 2, said.Contains("jets burn"), what + ": the jets said");
+                        for (int i = 0; i < 3; i++)
+                        {
+                            Ok(PatchIs(g, at[i], (i < asked ? NativeFixes.ClockNew : NativeFixes.ClockOld)[l][i]), what + ", place " + i);
+                            Ok(g.AllZero(at[i] - 8, 8) && g.AllZero(at[i] + (uint)NativeFixes.ClockOld[l][i].Length / 2, 8), what + ", place " + i + ": nothing else written");
+                        }
+                    }
+            }
+            finally { OptJets = 0; OptArmourBack = ARMOUR_BACK; }
+        }
+
+        // the third piece (what the jets burn) is the same code of the game in both exes: it must never be looked for alone,
+        // the English one would go into a French game. The first two tell the exes apart
+        [Test] static void Patch_ClockFix_ItsFirstTwoPiecesTellTheLanguage()
+        {
+            Eq(NativeFixes.ClockOld[0][2], NativeFixes.ClockOld[1][2], "the jets' fuel: the same code in both");
+            No(NativeFixes.ClockNew[0][2] == NativeFixes.ClockNew[1][2], "the jets' fuel: ours reads each exe's own clock");
+            for (int i = 0; i < 2; i++) No(NativeFixes.ClockOld[0][i] == NativeFixes.ClockOld[1][i], "piece " + i + " tells them apart");
         }
 
         [Test] static void Patch_SkyPictures_FirstGameStartEnglishAndSwitch()
@@ -599,20 +799,66 @@ static partial class TNPlus
             f(true, false, false, false, 0.8, 1.6, 0.8, "HD 640x400, wider field of view (zoom x0.8)");
         }
 
-        [Test] static void Patch_Smoke_ThickerCloudRecord()
+        [Test] static void Patch_Smoke_OnAndOff()
         {
-            using (FakeGame g = new FakeGame())
-            {
-                PatchPool(g, false);
-                g.Put(SMOKE_AT[1][0], SMOKE_REC_OLD);
-                Eq(1, TryPieces(SMOKE_AT, SMOKE_OLD, SMOKE_NEW, "Thicker smoke", "x"), "result");
-                uint r = SMOKE_AT[1][0];
-                Eq(256, g.GetInt(r), "particles 192 -> 256");
-                Eq(100, g.GetInt(r + 0x28), "shortest life 50 -> 100");
-                Eq(200, g.GetInt(r + 0x2C), "longest life 120 -> 200");
-                Eq(70, g.GetInt(r + 0x40), "back to life 60 -> 70 %");
-                Ok(PatchIs(g, r, SMOKE_REC_NEW), "the whole record");
-            }
+            for (int l = 0; l < 2; l++)
+                using (FakeGame g = new FakeGame())
+                {
+                    uint[] at = SmokeCloud.At[l]; int n = at.Length, e = n - SmokeCloud.Switches;
+                    PatchPool(g, l == 0);
+                    for (int i = 0; i < e; i++) g.Put(at[i], SmokeCloud.New[l][i]);         // (the game's own code is not in the repository)
+                    g.Put(at[e - 2], new byte[8]);                                            // the behaviour as in the game: empty
+                    for (int i = e; i < n; i++) g.Put(at[i], SmokeCloud.Off[l][i - e]);
+                    for (int i = 0; i < SmokeCloud.SiteAt[l].Length; i++) g.Put(SmokeCloud.SiteAt[l][i], SmokeCloud.SiteOld[l][i]);
+                    OptThickSmoke = true; smokeState = 0; TrySmoke();
+                    Eq(1, smokeState, "on");
+                    for (int i = 0; i < SmokeCloud.SiteAt[l].Length; i++) Ok(PatchIs(g, SmokeCloud.SiteAt[l][i], SmokeCloud.SiteOld[l][i]), "call " + i + ": left to the game, DOSBox would not see it");
+                    for (int i = 0; i < SmokeCloud.SiteAt[l].Length; i++) g.Put(SmokeCloud.SiteAt[l][i], SmokeCloud.SiteNew[l][i]);       // what the game does at its first cloud
+                    for (int i = 0; i < n; i++) Ok(PatchIs(g, at[i], SmokeCloud.New[l][i]), "piece " + i);
+                    Eq(256, g.GetInt(at[e - 1]), "particles"); Eq(1, g.GetInt(at[e - 1] + 0xC), "drawn by ours");
+                    OptThickSmoke = false; TrySmoke();
+                    Eq(2, smokeState, "off");
+                    for (int i = e; i < n; i++) Ok(PatchIs(g, at[i], SmokeCloud.Off[l][i - e]), "the grenade's effect and the switch are the game's again");
+                    for (int i = 0; i < e; i++) Ok(PatchIs(g, at[i], SmokeCloud.New[l][i]), "piece " + i + " stays for the clouds still there");
+                    OptThickSmoke = true; TrySmoke();
+                    Eq(1, smokeState, "on again"); for (int i = e; i < n; i++) Ok(PatchIs(g, at[i], SmokeCloud.New[l][i]), "ours again");
+                    OptThickSmoke = false; smokeState = 0; TrySmoke();                      // TN+ closed, then opened again with the option off
+                    Eq(2, smokeState, "off in a game an earlier TN+ had changed");
+                    for (int i = e; i < n; i++) Ok(PatchIs(g, at[i], SmokeCloud.Off[l][i - e]), "the game's own smoke there too");
+                }
+        }
+
+        // the option off from the start: not one byte of the game changes, whatever is in memory
+        [Test] static void Patch_Smoke_OffFromTheStart_NothingWritten()
+        {
+            for (int l = 0; l < 2; l++)
+                using (FakeGame g = new FakeGame())
+                {
+                    PatchPool(g, l == 0);
+                    uint[] at = SmokeCloud.At[l];
+                    for (int i = at.Length - SmokeCloud.Switches; i < at.Length; i++) g.Put(at[i], SmokeCloud.Off[l][i - at.Length + SmokeCloud.Switches]);
+                    byte[] before = (byte[])g.Mem.Clone();
+                    OptThickSmoke = false; smokeState = 0; TrySmoke();
+                    Eq(2, smokeState, "off"); EqBytes(before, g.Mem, "nothing written");
+                }
+        }
+
+        [Test] static void Patch_Smoke_UnknownCode_NothingWritten()
+        {
+            for (int k = 0; k < SmokeCloud.At[1].Length + SmokeCloud.SiteAt[1].Length; k++)
+                using (FakeGame g = new FakeGame())
+                {
+                    PatchPool(g, false);
+                    uint[] at = SmokeCloud.At[1]; int n = at.Length, e = n - SmokeCloud.Switches;
+                    for (int i = 0; i < e; i++) g.Put(at[i], SmokeCloud.New[1][i]);
+                    for (int i = e; i < n; i++) g.Put(at[i], SmokeCloud.Off[1][i - e]);
+                    for (int i = 0; i < SmokeCloud.SiteAt[1].Length; i++) g.Put(SmokeCloud.SiteAt[1][i], SmokeCloud.SiteOld[1][i]);
+                    g.Mem[k < n ? at[k] : SmokeCloud.SiteAt[1][k - n]] ^= 0x40;
+                    byte[] before = (byte[])g.Mem.Clone();
+                    OptThickSmoke = true; smokeState = 0; TrySmoke();
+                    Eq(-1, smokeState, "piece " + k + " not the game's: unavailable");
+                    EqBytes(before, g.Mem, "nothing written");
+                }
         }
 
         // ================================================================ object distance
@@ -636,9 +882,9 @@ static partial class TNPlus
                 Ok(PatchIs(g, 0x2A16CC, "6681F9B004"), "its other check 1200");
                 Ok(PatchIs(g, 0x2B3B16, "3D8000000090"), "side buckets 128");
                 Ok(PatchIs(g, 0x2B584C, "83F97F"), "row cap 127");
-                Ok(PatchIs(g, 0x2B55F7, "B82800000090"), "scenery radius: mov eax,40 / nop");
+                Ok(PatchIs(g, 0x2B55F7, "B83000000090"), "scenery radius: mov eax,48 / nop");
                 foreach (CodePatch p in OBJ_PATCHES) Ok(g.AllZero(p.En, p.OldEn.Length / 2), "English place 0x" + p.En.ToString("X") + " untouched");
-                Has(said, "Object distance MAX: scenery up to 40 cells, unit and building ranges x3", "said");
+                Has(said, "Object distance MAX: scenery up to 48 cells, unit and building ranges x3", "said");
             }
         }
 
@@ -676,7 +922,7 @@ static partial class TNPlus
         {
             using (FakeGame g = new FakeGame())
             {
-                foreach (CodePatch p in OBJ_PATCHES) g.Put(p.Fr, p.New != "" ? p.New : "B82800000090");
+                foreach (CodePatch p in OBJ_PATCHES) g.Put(p.Fr, p.New != "" ? p.New : "B83000000090");
                 TryObjDist();
                 Eq(1, objState, "state");
                 Eq(0, objLang, "French");
@@ -1466,13 +1712,110 @@ static partial class TNPlus
                 Eq(1, hdState, "state");
                 Eq(HdPayloadEn720.SvPtr, HdPayload.SvPtr, "English 1280x720 payload");
                 for (int i = 0; i < HdPayload.PatchAt.Length; i++)
-                    EqBytes(HdPayload.PatchNew[i], g.Get(HdPayload.PatchAt[i], HdPayload.PatchNew[i].Length), "patch " + i);
+                    EqBytes(i < HdPayload.PatchSpeed ? HdPayload.PatchNew[i] : HdPayload.PatchOld[i], g.Get(HdPayload.PatchAt[i], HdPayload.PatchNew[i].Length), "patch " + i + " (speed_fixes = 0: the far hills stay the game's)");
                 EqBytes(HdPayload.CodeBytes, g.Get(HdPayload.Code, HdPayload.CodeBytes.Length), "code");
                 Eq(1, BitConverter.ToInt32(HdPayload.DataInit, (int)(HdPayload.HudStretch - HdPayload.Data)), "the payload stretches the HUD");
                 Eq(0, g.GetInt(HdPayload.HudStretch), "wide_hud = 0: centred");
                 Eq(1, g.GetInt(HdPayload.SpeedDone), "speed fixes off: marked done before the first 3D frame");
                 Has(said, "HD 1280x720 ready", "said");
             }
+        }
+
+        // for Terra Nova Uplink (ini unseen): the word that says what may be left out, in 848x480 only, and the date the
+        // bridge writes left at 0. TN+ closed and opened again on the same game: the word follows its new setting.
+        [Test] static void Patch_Hd_UnseenWord()
+        {
+            for (int l = 0; l < 2; l++)
+                using (FakeGame g = new FakeGame())
+                {
+                    string w = l == 1 ? "English" : "French";
+                    GameDir = TestDir("game"); exeLangDir = GameDir; exeLang = w;
+                    OptHD = true; OptWide = true; OptWideTrue = true; OptHd720 = false; OptWideAttach = true;
+                    HdPayload.Use(l == 1, true, false);
+                    PatchHdGame(g);
+                    OptUnseen = 1; hdState = 0;
+                    PatchSaid(TryHdInject);
+                    Eq(1, hdState, w + ": state");
+                    Eq(0x4E550040, g.GetInt(HdPayload.Unseen), w + ": unseen = 1, the window");
+                    Eq(0, g.GetInt(HdPayload.Until), w + ": nobody said it yet");
+                    OptUnseen = 0; hdState = 0;
+                    PatchSaid(TryHdInject);
+                    Eq(1, hdState, w + ": already active");
+                    Eq(0x4E550000, g.GetInt(HdPayload.Unseen), w + ": unseen = 0, nothing may be left out");
+                }
+            using (FakeGame g = new FakeGame())
+            {
+                GameDir = TestDir("game"); OptWide = OptWideTrue = false; OptUnseen = 1;
+                HdPayload.Use(false, false);
+                PatchHdGame(g);
+                PatchSaid(TryHdInject);
+                Eq(1, hdState, "640x400");
+                Ok(g.AllZero(HdPayloadFrWide.Until, 8), "640x400: no such word, nothing written there");
+            }
+        }
+
+        // unseen = 2: the module and the calls of the game that go through it, all or none, copied by the game itself;
+        // the bits of the view are only said once it is all there
+        [Test] static void Patch_NoDraw_ModuleAndItsCalls()
+        {
+            for (int l = 0; l < 2; l++)
+                foreach (string how in new[] { "asked", "another patch on a call", "another patch on a shot's call", "another patch in the code" })
+                    using (FakeGame g = new FakeGame())
+                    {
+                        string w = (l == 0 ? "English, " : "French, ") + how;
+                        HdPayload.Use(l == 0, true, false);
+                        hdState = 1; OptSpeedFix = false; noDrawState = 0; noDrawPending = false;
+                        g.PutUInt(HdPayload.XCode, 0x470100);
+                        uint P = 0x471000 + (uint)NoDraw.Off, L = 0x471000 + (uint)NoDraw.List;
+                        int calls = NoDraw.Call[l].Length;
+                        for (int i = 0; i < calls; i++) g.Put(NoDraw.Call[l][i], NearCall(NoDraw.Call[l][i], NoDraw.Goal[l][i]));
+                        for (int i = 0; i < NoDraw.Known[l].Length; i += 2) g.Put(NoDraw.Known[l][i], new[] { (byte)NoDraw.Known[l][i + 1] });
+                        OptUnseen = 1; SetUnseen(); PatchSaid(TryNoDraw);
+                        Ok(g.AllZero(P, 0x800), w + ": unseen = 1: no module");
+                        Eq(0x4E550040, g.GetInt(HdPayload.Unseen), w + ": unseen = 1: the window alone");
+                        OptUnseen = 2; SetUnseen();
+                        for (int k = 0; k < 8; k++)                         // hits, walking, jets or armour by the turn: painted
+                        {
+                            int[] st = { 1, 1, 1, 1 }; st[k / 2] = -(k % 2);
+                            hitFixState = st[0]; physFixState = st[1]; jetsState = st[2]; clockFixState = st[3];
+                            Eq("", PatchSaid(TryNoDraw), w + ": not all by the clock, " + k); Eq(0, noDrawState, w + ": still to do, " + k);
+                            Ok(g.AllZero(P, 0x800) && g.GetInt(HdPayload.Unseen) == 0x4E550040, w + ": the window alone, " + k);
+                        }
+                        hitFixState = physFixState = jetsState = clockFixState = 1;
+                        if (how == "another patch on a call") g.Put(NoDraw.Call[l][2], "9090909090");
+                        if (how == "another patch on a shot's call") g.Put(NoDraw.Call[l][calls - 1], "9090909090");
+                        if (how == "another patch in the code") g.Put(NoDraw.Known[l][4], "C3");
+                        string said = PatchSaid(TryNoDraw);
+                        Eq(0x4E550040, g.GetInt(HdPayload.Unseen), w + ": the view not said yet");
+                        if (how != "asked")
+                        {
+                            Eq(-1, noDrawState, w + ": given up"); Has(said, "unexpected game code", w);
+                            Ok(g.AllZero(P, 0x800) && g.GetInt(HdPayload.SpeedList) == 0, w + ": nothing written");
+                            PatchSaid(TryNoDraw);
+                            Eq(0x4E550040, g.GetInt(HdPayload.Unseen), w + ": the window still may be left out");
+                            continue;
+                        }
+                        Eq(L, g.GetUInt(HdPayload.SpeedList), w + ": the list handed over");
+                        byte[] code = Hex(NoDraw.Code[l]);
+                        BitConverter.GetBytes((int)(NoDraw.Goal[l][0] - (P + (uint)NoDraw.Rel[l] + 4))).CopyTo(code, NoDraw.Rel[l]);
+                        EqBytes(code, g.Get(P, code.Length), w + ": the module, its call of the game's own routine set for its place");
+                        for (int i = 0; i < calls; i++) EqBytes(NearCall(NoDraw.Call[l][i], NoDraw.Goal[l][i]), g.Get(NoDraw.Call[l][i], 5), w + ": call " + i + " left to the game to write");
+                        PatchSaid(TryNoDraw);
+                        Eq(0, noDrawState, w + ": waits while the list is not copied");
+                        uint at = L; int n = 0;                             // (what the game does at the start of its next 3D frame)
+                        for (; g.GetUInt(at) != 0; n++) { int size = g.GetInt(at + 4); g.Put(g.GetUInt(at), g.Get(at + 8, size)); at += 8 + (uint)size; }
+                        g.PutUInt(HdPayload.SpeedList, 0);
+                        Eq(calls, n, w + ": writes in the list");
+                        for (int i = 0; i < calls; i++) EqBytes(NearCall(NoDraw.Call[l][i], P + (uint)NoDraw.Ours[i]), g.Get(NoDraw.Call[l][i], 5), w + ": call " + i + " goes through the module");
+                        PatchSaid(TryNoDraw);
+                        Eq(1, noDrawState, w + ": in place");
+                        Eq(0x4E550040 | NoDraw.View, g.GetInt(HdPayload.Unseen), w + ": now the view may go unpainted");
+                        noDrawState = 0; noDrawPending = false; g.PutInt(HdPayload.Unseen, 0); SetUnseen();
+                        PatchSaid(TryNoDraw);                               // TN+ opened again on the same game
+                        Eq(1, noDrawState, w + ": found again"); Eq(0, g.GetInt(HdPayload.SpeedList), w + ": nothing to copy");
+                        Eq(0x4E550040 | NoDraw.View, g.GetInt(HdPayload.Unseen), w + ": found again, said again");
+                    }
+            hitFixState = physFixState = jetsState = clockFixState = 0;
         }
 
         [Test] static void Patch_Hd_WaitsForThePool()
@@ -1541,6 +1884,155 @@ static partial class TNPlus
                 Has(said, "HD 640x400 already active in this game", "said");
                 Ok(g.AllZero(HdPayload.Data, HdPayload.DataInit.Length), "data not written over the running HD code's");
             }
+        }
+
+        // the far hills (HdPayload.PatchSpeed and after): with the speed fixes, whole or not at all, never a reason to refuse the HD
+        static void PatchFarHills(bool english, bool on, Action<FakeGame> before, Action<FakeGame> after)
+        {
+            using (FakeGame g = new FakeGame())
+            {
+                GameDir = TestDir("game"); exeLangDir = GameDir; exeLang = english ? "English" : "French";
+                OptHD = true; OptWideAttach = true; OptSpeedFix = on;
+                HdPayload.Use(english, true, true);
+                PatchHdGame(g); before(g); after(g);
+            }
+        }
+        static void PatchFarHillsAre(FakeGame g, byte[][] bytes, string what)
+        {
+            for (int i = HdPayload.PatchSpeed; i < HdPayload.PatchAt.Length; i++) EqBytes(bytes[i], g.Get(HdPayload.PatchAt[i], bytes[i].Length), what + ", patch " + i);
+        }
+
+        [Test] static void Patch_Hd_FarHillsWithTheSpeedFixes()
+        {
+            for (int l = 0; l < 2; l++)
+                PatchFarHills(l == 1, true, delegate { }, delegate(FakeGame g)
+                {
+                    hdState = 0; PatchSaid(TryHdInject);
+                    Eq(1, hdState, "state");
+                    PatchFarHillsAre(g, HdPayload.PatchNew, "written");
+                });
+        }
+
+        [Test] static void Patch_Hd_FarHillsUnexpectedCode()
+        {
+            PatchFarHills(true, true, delegate(FakeGame g) { g.Mem[HdPayload.PatchAt[HdPayload.PatchSpeed + 3] + 500] ^= 1; }, delegate(FakeGame g)
+            {
+                hdState = 0; hdEarly = 0;
+                for (int i = 1; i < 20; i++) TryHdInject();
+                Eq(0, hdState, "19 looks: the game may still be loading");
+                string said = PatchSaid(TryHdInject);
+                Eq(1, hdState, "the HD goes on without them");
+                Has(said, "Far hills and sprites speed fix unavailable: unexpected game code", "said");
+                g.Mem[HdPayload.PatchAt[HdPayload.PatchSpeed + 3] + 500] ^= 1;
+                PatchFarHillsAre(g, HdPayload.PatchOld, "none written");
+                for (int i = 0; i < HdPayload.PatchSpeed; i++) EqBytes(HdPayload.PatchNew[i], g.Get(HdPayload.PatchAt[i], HdPayload.PatchNew[i].Length), "HD patch " + i);
+            });
+        }
+
+        // the near ground's cells and corners (TNPlusStrips.cs): with the HD 1280x720 and its speed fixes, all of it or nothing
+        static void PatchStrips(int l, bool on, Action<FakeGame> before, Action<FakeGame> after)
+        {
+            PatchFarHills(l == 1, on, delegate(FakeGame g)
+            {
+                for (int i = 0; i < StripsFast.SeenSize.Length; i++) g.Put(StripsFast.SeenAt[l][i], StripsCode(l, i));
+                before(g); hdState = 0; stripsState = 0;
+            }, after);
+        }
+        static byte[][] StripsAre(FakeGame g, int l) { byte[][] r = new byte[4][]; for (int i = 0; i < 4; i++) r[i] = g.Get(StripsFast.At[l][i], StripsFast.New[l][i].Length / 2); return r; }
+
+        [Test] static void Patch_Strips_WrittenWithTheHd()
+        {
+            for (int l = 0; l < 2; l++)
+                PatchStrips(l, true, delegate { }, delegate(FakeGame g)
+                {
+                    PatchSaid(TryHdInject); Eq(1, hdState, "HD"); Eq(1, stripsState, "strips");
+                    byte[][] now = StripsAre(g, l); for (int i = 0; i < 4; i++) EqBytes(Hex(StripsFast.New[l][i]), now[i], "piece " + i);
+                });
+        }
+
+        [Test] static void Patch_Strips_AllOrNothing()
+        {
+            for (int l = 0; l < 2; l++)
+                for (int k = 0; k <= StripsFast.SeenSize.Length; k++)      // one byte changed in each piece in turn, then speed_fixes = 0
+                {
+                    byte[][] was = null; bool off = k == StripsFast.SeenSize.Length;
+                    PatchStrips(l, !off, delegate(FakeGame g) { if (!off) g.Mem[StripsFast.SeenAt[l][k] + StripsFast.SeenSize[k] - 1] ^= 1; was = StripsAre(g, l); }, delegate(FakeGame g)
+                    {
+                        string said = PatchSaid(TryHdInject); Eq(1, hdState, "the HD goes on"); Eq(off ? 0 : -1, stripsState, "strips");
+                        if (!off) Has(said, "Ground cells speed fix unavailable", "said");
+                        byte[][] now = StripsAre(g, l); for (int i = 0; i < 4; i++) EqBytes(was[i], now[i], "piece " + i);
+                    });
+                }
+        }
+
+        // TN+ closed and opened again on a game where a mission ran: the pieces are there, DOSBox has translated them, not one byte is written
+        [Test] static void Patch_Strips_NothingWrittenTwice()
+        {
+            for (int l = 0; l < 2; l++)
+                for (int s = 0; s < 2; s++)      // speed_fixes left on, then switched off in between
+                    PatchStrips(l, true, delegate { }, delegate(FakeGame g)
+                    {
+                        PatchSaid(TryHdInject); Eq(1, stripsState, "strips");
+                        g.PutUInt(HdPayload.PoolMax, 0x2000); g.Mem[StripsFast.At[l][0] + 100] ^= 1;      // (a byte that writing again would put back)
+                        byte[][] was = StripsAre(g, l); hdState = 0; stripsState = 0; OptSpeedFix = s == 0;
+                        string said = PatchSaid(TryHdInject);
+                        Eq(1, hdState, "HD"); Has(said, "already active in this game", "said"); HasNot(said, "unavailable", "said"); Eq(0, stripsState, "not looked at again");
+                        byte[][] now = StripsAre(g, l); for (int i = 0; i < 4; i++) EqBytes(was[i], now[i], "piece " + i);
+                    });
+        }
+
+        // the 1280x720 only: in 848x480 the game's own cells stay, and nothing is said
+        [Test] static void Patch_Strips_NotIn848()
+        {
+            for (int l = 0; l < 2; l++)
+                using (FakeGame g = new FakeGame())
+                {
+                    GameDir = TestDir("game"); exeLangDir = GameDir; exeLang = l == 1 ? "English" : "French";
+                    OptHD = true; OptWideAttach = true; OptSpeedFix = true; OptHd720 = false;
+                    HdPayload.Use(l == 1, true, false); PatchHdGame(g);
+                    for (int i = 0; i < StripsFast.SeenSize.Length; i++) g.Put(StripsFast.SeenAt[l][i], StripsCode(l, i));
+                    byte[][] was = StripsAre(g, l); hdState = 0; stripsState = 0;
+                    string said = PatchSaid(TryHdInject);
+                    Eq(1, hdState, "HD"); Eq(0, stripsState, "strips"); HasNot(said, "Ground cells", "said");
+                    byte[][] now = StripsAre(g, l); for (int i = 0; i < 4; i++) EqBytes(was[i], now[i], "piece " + i);
+                }
+        }
+
+        // checked at the menu: nothing TN+ itself writes later, or wrote before, may lie in what is looked at or replaced, but for the masks of
+        // the prepared exe, which are in the file; the jumps go where the code is, and the code is inside what was checked
+        [Test] static void Patch_Strips_NothingElseIsThere()
+        {
+            for (int l = 0; l < 2; l++)
+            {
+                HdPayload.Use(l == 1, true, true);
+                List<uint> at = new List<uint>(HdPayload.PatchAt); at.Add(WEDGE_HOOK[l]); foreach (string[] h in EDGE_HOOKS[l]) at.Add(Convert.ToUInt32(h[0], 16));
+                foreach (uint a in at) for (int i = 0; i < StripsFast.SeenSize.Length; i++) No(a + 16 > StripsFast.SeenAt[l][i] && a < StripsFast.SeenAt[l][i] + StripsFast.SeenSize[i] && a + 7 > StripsFast.SeenAt[l][i], "0x" + a.ToString("X") + " in piece " + i);
+                for (int i = 0; i < 4; i++)
+                {
+                    uint a = StripsFast.At[l][i], n = (uint)StripsFast.New[l][i].Length / 2; bool inside = false;
+                    for (int k = 0; k < StripsFast.SeenSize.Length; k++) inside |= a >= StripsFast.SeenAt[l][k] && a + n <= StripsFast.SeenAt[l][k] + StripsFast.SeenSize[k];
+                    Ok(inside, "piece " + i + " was checked");
+                    if (i == 0) continue;
+                    byte[] j = Hex(StripsFast.New[l][i]); Eq(5, j.Length, "a jump"); Eq(0xE9, (int)j[0], "a jump"); uint to = unchecked(a + 5 + (uint)BitConverter.ToInt32(j, 1));
+                    Ok(to > StripsFast.At[l][0] && to < StripsFast.At[l][0] + StripsFast.New[l][0].Length / 2, "it goes to the code");
+                }
+                Eq(StripsFast.At[1][0] - (l == 0 ? 0x10u : 0u), StripsFast.At[l][0], "the French game 16 bytes lower"); Eq(StripsFast.New[1][0].Length, StripsFast.New[l][0].Length, "same size");
+            }
+        }
+
+        // TN+ closed, speed_fixes changed, TN+ opened again on the same game: the HD is found, nothing is written over running code
+        [Test] static void Patch_Hd_FarHillsOptionChangedWhileTheGameRuns()
+        {
+            for (int k = 0; k < 2; k++)
+                PatchFarHills(true, k == 0, delegate { }, delegate(FakeGame g)
+                {
+                    hdState = 0; PatchSaid(TryHdInject); Eq(1, hdState, "first time");
+                    g.PutUInt(HdPayload.PoolMax, 0x2000);           // a mission ran
+                    OptSpeedFix = !OptSpeedFix; hdState = 0;
+                    string said = PatchSaid(TryHdInject);
+                    Eq(1, hdState, "second time"); Has(said, "already active in this game", "said");
+                    PatchFarHillsAre(g, k == 0 ? HdPayload.PatchNew : HdPayload.PatchOld, "left as they were");
+                });
         }
 
         [Test] static void Patch_Hd_UnknownCodeAfter20Looks()
@@ -1934,10 +2426,10 @@ static partial class TNPlus
                 Eq(p.Old.Length, p.OldEn.Length, "object distance 0x" + p.Fr.ToString("X") + ": French / English");
                 Eq(p.Old.Length / 2, p.New != "" ? p.New.Length / 2 : 6, "object distance 0x" + p.Fr.ToString("X") + ": old / new");
             }
-            string[] names = { "turret", "descrambler", "filler", "ashford", "sky", "drone", "sound", "smoke", "sky pictures" };
-            uint[][][] ats = { TurretFix.At, DescramblerFix.At, FillerFix.At, AshfordFix.At, NativeFixes.SkyAt, NativeFixes.DroneAt, NativeFixes.SoundAt, SMOKE_AT, SkyPictures.At };
-            string[][][] olds = { TurretFix.Old, DescramblerFix.Old, FillerFix.Old, AshfordFix.Old, NativeFixes.SkyOld, NativeFixes.DroneOld, NativeFixes.SoundOld, SMOKE_OLD, SkyPictures.Old };
-            string[][][] news = { TurretFix.New, DescramblerFix.New, FillerFix.New, AshfordFix.New, NativeFixes.SkyNew, NativeFixes.DroneNew, NativeFixes.SoundNew, SMOKE_NEW, SkyPictures.New };
+            string[] names = { "turret", "descrambler", "filler", "ashford", "sky", "drone", "sound", "pause", "clock", "sky pictures", "column" };
+            uint[][][] ats = { TurretFix.At, DescramblerFix.At, FillerFix.At, AshfordFix.At, NativeFixes.SkyAt, NativeFixes.DroneAt, NativeFixes.SoundAt, NativeFixes.PauseAt, NativeFixes.ClockAt, SkyPictures.At, ColumnFix.At };
+            string[][][] olds = { TurretFix.Old, DescramblerFix.Old, FillerFix.Old, AshfordFix.Old, NativeFixes.SkyOld, NativeFixes.DroneOld, NativeFixes.SoundOld, NativeFixes.PauseOld, NativeFixes.ClockOld, SkyPictures.Old, ColumnFix.Old };
+            string[][][] news = { TurretFix.New, DescramblerFix.New, FillerFix.New, AshfordFix.New, NativeFixes.SkyNew, NativeFixes.DroneNew, NativeFixes.SoundNew, NativeFixes.PauseNew, NativeFixes.ClockNew, SkyPictures.New, ColumnFix.New };
             for (int t = 0; t < names.Length; t++)
             {
                 Eq(2, ats[t].Length, names[t] + ": two exe");
@@ -1990,7 +2482,9 @@ static partial class TNPlus
                 add("infrared affine stub", IrFix.StubAffine, IrFix.CodeStubAffine[l].Length / 2);
                 add("infrared pointers", IrFix.PtrSpan, 4); add("infrared pointers 2", IrFix.PtrAffine, 4);
                 for (int r = 0; r < 3; r++) { add("view stub " + r, ViewFix.Stub[r], ViewFix.CodeStub[l][r].Length / 2); add("view pointer " + r, ViewFix.Ptr[r], 4); }
-                add("zoom cave", ZOOMFIX_CAVE, 12);
+                add("zoom cave", ZOOMFIX_CAVE, 12); add("fades cave", RETRACE_CAVE, RETRACE_CODE.Length / 2); add("fades cave 2", RETRACE_END, RETRACE_CODE2.Length / 2);
+                add("ground outline stub", GroundFast.Stub, 12); add("ground outline pointer", GroundFast.Ptr, 4);
+                for (int r = 0; r < 2; r++) { add("ground walk stub " + r, GroundFast.WalkStub[r], 11); add("ground walk pointer " + r, GroundFast.WalkPtr[r], 4); }
                 add("fov data", FOV_CAVE, 16); add("fov code", FOV_CAVE + 0x10, FOV_CODE[l].Length / 2);
                 add("wedge", WEDGE_CAVE, WEDGE_CODE[l].Length / 2);
                 add("true 16:9 set-up", TRUE_A, TRUE_A_CODE[l].Length / 2); add("true 16:9 scale", TRUE_B, TRUE_B_CODE[l].Length / 2);

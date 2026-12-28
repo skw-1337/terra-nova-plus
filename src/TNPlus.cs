@@ -42,14 +42,14 @@ using System.Reflection;
 [assembly: AssemblyCompany("skw-1337")]
 [assembly: AssemblyProduct("Terra Nova Plus")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 skw-1337 - MIT License - github.com/skw-1337/terra-nova-plus")]
-[assembly: AssemblyVersion("1.2.12.0")]
-[assembly: AssemblyFileVersion("1.2.12.0")]
-[assembly: AssemblyInformationalVersion("1.2.12")]
+[assembly: AssemblyVersion("1.2.13.0")]
+[assembly: AssemblyFileVersion("1.2.13.0")]
+[assembly: AssemblyInformationalVersion("1.2.13-beta.1")]
 [assembly: ComVisible(false)]
 
 static partial class TNPlus
 {
-    const string VERSION = "1.2.12";
+    const string VERSION = "1.2.13-beta.1";
     const string TITLE = "Terra Nova Plus";
 
     // ------------------------------------------------------------------ options (TNPlus.ini)
@@ -64,7 +64,10 @@ static partial class TNPlus
     static readonly string[] SCALING_NAMES = { "GAME'S OWN", "SHARP" };
     static bool OptHitFix = true;                   // projectile hit test fixed for high frame rates (see TryHitFix)
     static bool OptPhysFix = true;                  // physics clock fixed for high frame rates (see PHYSFIX_AT)
-    static bool OptThickSmoke = false;              // smoke grenades: a thicker cloud that lasts longer (see SMOKE_AT)
+    static bool OptPauseFix = true;                 // a question answered No leaves a paused game paused (see TryNativeFixes)
+    const bool ARMOUR_BACK = false;                 // ini armour_back when nothing is said: this one word (see TryNativeFixes)
+    static bool OptArmourBack = ARMOUR_BACK;        // the armour that comes back, by the clock at any frame rate
+    static bool OptThickSmoke = false;              // smoke grenades: a wide thick cloud (see TrySmoke)
     static bool OptSkyPictures = true;              // the sky pictures (Earth, moon) at the game's own size (see TryNativeFixes)
     static int OptObjDist = 2;                      // object draw distance: 0 GAME, 1 FAR, 2 MAX (see OBJ_*)
     static readonly string[] OBJDIST_NAMES = { "GAME", "FAR", "MAX" };
@@ -129,13 +132,21 @@ static partial class TNPlus
     // SHARPER adapts to the frame rate (HD only, its frame counter): the polygon ring is what costs (DOSBox runs on
     // one host core and was already at its limit: more cycles gave the same fps). Measured on Panama, same view:
     // 48 cells ~53 fps, SHARP ~64, the game's own 12 cells ~100. Every second the fps over the last second: below
-    // the target the ring shrinks by 8 cells (down to 24); it grows back (to 48) only after 3 s well above the target
-    // (a step costs 15-20 %) and not within 10 s of a shrink: growing back too soon made it swing every 3 s.
+    // the target the ring gets shorter (down to 24); it grows back (to 48) only after 3 s well above the target
+    // and not within 10 s of a slow second: growing back too soon made it swing every 3 s.
+    // The ground past the ring is drawn by another routine, with another colour and grain, and it used to change by
+    // 8 cells in one picture: a whole hillside changed its look at once (up to 1.2.12). The ring now moves one cell at
+    // a time, about as fast as its edge moves over the ground when the player runs: 2 cells a second getting shorter
+    // (4 when the fps is under 3/4 of the target), 1 a second growing back.
+    // Shorter within 30 s of a growth means that growth could not hold: the wait doubles (up to 160 s); a growth that
+    // holds 60 s brings the wait back to 10 s. The near ground is never touched (it changes from 24 cells on).
     static int OptTerrainFps = 60;                  // ini terrain_fps, 0 = fixed SHARPER ring
     static bool OptHd720 = true;                    // true 16:9 in 1280x720 instead of 848x480 (widescreen = 3)
     static int adaptCells = 0;                      // current end of the polygon ring when adapting, 0 = not adapting
-    static double adaptT = -1, adaptHold = 0, adaptNoGrow = 0;
+    static double adaptT = -1, adaptNoGrow = 0, adaptWait = 10, adaptGrewAt = -1;
+    static double adaptPace = 1, adaptStepAt = 0;   // seconds a cell, time of the next one
     static int adaptFrames = 0, adaptGood = 0;
+    static int adaptDir = 0;                        // what the last second asks for: -1 shorter, +1 longer, 0 as it is
     static bool farTerrain = false;
     static readonly uint[][] SMOOTH_AT = { new uint[] { 0x2AB0C5, 0x2ADF0F, 0x2ADF00 }, new uint[] { 0x2AB0D5, 0x2ADF1F, 0x2ADF10 } };
     static readonly byte[][] SMOOTH_OLD = { new byte[] { 0xC0, 0x3E, 0, 0 }, new byte[] { 0, 0x7D, 0, 0 }, new byte[] { 0x42, 0x72, 0, 0 } };
@@ -230,12 +241,12 @@ static partial class TNPlus
             "9446000FAF15A894460029D03D000040FF7C568B15E494460085D274240FB7431283E07FC1E0070FB76B1083E57F09E889C5C1ED0383E0078A80A0A7460008042A89F82B0588944600C1E8053D100E0000731639DF740F565189DEB90800000057F3A55F" +
             "595E83C72083C320490F85F1FEFFFF2B3D907E4200C1EF05013D8C9446005F5DC389C1C1E90881E1FF0000008B148D0095460089530483C14081E1FF0000008B148D009546008913C300000000000000000000000102040810204080" },
             new[] { "0x46A7B0",
-            "60833DF09446000875328B3598944600C1E6050335907E42008B3D907E42008B0D8C9446002B0D9894460066890D947E4200C1E103F3A5E99E010000A18C9446002B05989446000F868D010000BF0099460031C0B940000000F3AB8B2DB89446008B1D98" +
-            "944600C1E305031D907E42008B0D8C9446002B0D98944600E85B010000FF04850099460083C3204975EE31C031C98B148D0099460089048D0099460001D04183F94072EAA18C944600C1E006B9D04F2C00FFD185C00F841B010000A3E09446008B1D9894" +
-            "4600C1E305031D907E42008B0D8C9446002B0D9894460051E8F70000008B3C8500994600FF048500994600C1E705033DE094460089DEB908000000F3A55983C3204975D38B3D8C944600C1E705033DE0944600893DE89446008B15E0944600A18C944600" +
-            "2B0598944600C1E00501D0A3EC9446008B1D907E42008B0D98944600C705F89446000000000085C9745251E8800000003B05F89446007605A3F894460089D889D33B1DEC944600731F50E86100000089C1583B0DF8944600770E89DEB908000000F3A583" +
-            "C320EBD989DA89C389DEB908000000F3A583C3205949EBAA89D68B0DEC94460029D1C1E902F3A58B35E89446008B3D907E42008B0D8C944600C1E103F3A5A1E0944600B974502C00FFD161C352560FBF43100FBF550229D07D02F7D80FBF73120FBF5506" +
-            "29D67D02F7DE39F07D0289F05E5A83F83F7605B83F000000C3" },
+            "608B0D8C94460089C82B0D989446000F86C001000081EC0C010000898C2408010000C1E006B9D04F2C00FFD185C00F849B010000A3E0944600BF0099460031C0B940000000F3ABA1B89446000FBF70020FBF68068B1D98944600C1E305031D907E420089" +
+            "9C24040100008B8C24080100008B3D8C944600C1E705033DE094460089BC2400010000E84B0100008807FF0485009946004783C3204975EB31C031C98B148D0099460089048D0099460001D04183F94072EA8B1D907E42008B0D98944600F7DEF7DD31FF" +
+            "891C2485C974470FBF431001F039F877120FBF431201E839F8770883C3204975E6EB2B89FAD1EA29D629D5F7DEF7DDE8DB000000F7DEF7DD39C2730642891C94EBF601D601D58D3C1283FA3F72CDD1EF8B9C240401000083FF3F730647891CBCEBF58B94" +
+            "24000100008BAC24080100000FB6028B3C8500994600FF048500994600C1E705033DE094460089DEB908000000F3A583C320424D75D689DA8B9C2404010000BD400000004D78508B04AD0099460085ED74072B04ADFC98460085C074E789D92B0CAC7411" +
+            "8D73FC8D7AFC29CB29CAC1E902FDF3A5FC8B34AD0099460029C6C1E6050335E094460089C1C1E103C1E00529C289D7F3A5EBADA1E0944600B974502C00FFD181C40C01000061C3520FBF43100FBF531229F07D02F7D829EA7D02F7DA39D07D0289D05A83" +
+            "F83F7605B83F000000C3" },
             new[] { "0x46A9C0",
             "8B1D109446006BDB27031DE88C4300C3" },
             new[] { "0x46A9D8",
@@ -258,12 +269,12 @@ static partial class TNPlus
             "9446000FAF15A894460029D03D000040FF7C568B15E494460085D274240FB7431283E07FC1E0070FB76B1083E57F09E889C5C1ED0383E0078A80A0A7460008042A89F82B0588944600C1E8053D100E0000731639DF740F565189DEB90800000057F3A55F" +
             "595E83C72083C320490F85F1FEFFFF2B3DE07D4200C1EF05013D8C9446005F5DC389C1C1E90881E1FF0000008B148D0095460089530483C14081E1FF0000008B148D009546008913C300000000000000000000000102040810204080" },
             new[] { "0x46A7B0",
-            "60833DF09446000875328B3598944600C1E6050335E07D42008B3DE07D42008B0D8C9446002B0D9894460066890DE47D4200C1E103F3A5E99E010000A18C9446002B05989446000F868D010000BF0099460031C0B940000000F3AB8B2DB89446008B1D98" +
-            "944600C1E305031DE07D42008B0D8C9446002B0D98944600E85B010000FF04850099460083C3204975EE31C031C98B148D0099460089048D0099460001D04183F94072EAA18C944600C1E006B9404F2C00FFD185C00F841B010000A3E09446008B1D9894" +
-            "4600C1E305031DE07D42008B0D8C9446002B0D9894460051E8F70000008B3C8500994600FF048500994600C1E705033DE094460089DEB908000000F3A55983C3204975D38B3D8C944600C1E705033DE0944600893DE89446008B15E0944600A18C944600" +
-            "2B0598944600C1E00501D0A3EC9446008B1DE07D42008B0D98944600C705F89446000000000085C9745251E8800000003B05F89446007605A3F894460089D889D33B1DEC944600731F50E86100000089C1583B0DF8944600770E89DEB908000000F3A583" +
-            "C320EBD989DA89C389DEB908000000F3A583C3205949EBAA89D68B0DEC94460029D1C1E902F3A58B35E89446008B3DE07D42008B0D8C944600C1E103F3A5A1E0944600B9E44F2C00FFD161C352560FBF43100FBF550229D07D02F7D80FBF73120FBF5506" +
-            "29D67D02F7DE39F07D0289F05E5A83F83F7605B83F000000C3" },
+            "608B0D8C94460089C82B0D989446000F86C001000081EC0C010000898C2408010000C1E006B9404F2C00FFD185C00F849B010000A3E0944600BF0099460031C0B940000000F3ABA1B89446000FBF70020FBF68068B1D98944600C1E305031DE07D420089" +
+            "9C24040100008B8C24080100008B3D8C944600C1E705033DE094460089BC2400010000E84B0100008807FF0485009946004783C3204975EB31C031C98B148D0099460089048D0099460001D04183F94072EA8B1DE07D42008B0D98944600F7DEF7DD31FF" +
+            "891C2485C974470FBF431001F039F877120FBF431201E839F8770883C3204975E6EB2B89FAD1EA29D629D5F7DEF7DDE8DB000000F7DEF7DD39C2730642891C94EBF601D601D58D3C1283FA3F72CDD1EF8B9C240401000083FF3F730647891CBCEBF58B94" +
+            "24000100008BAC24080100000FB6028B3C8500994600FF048500994600C1E705033DE094460089DEB908000000F3A583C320424D75D689DA8B9C2404010000BD400000004D78508B04AD0099460085ED74072B04ADFC98460085C074E789D92B0CAC7411" +
+            "8D73FC8D7AFC29CB29CAC1E902FDF3A5FC8B34AD0099460029C6C1E6050335E094460089C1C1E103C1E00529C289D7F3A5EBADA1E0944600B9E44F2C00FFD181C40C01000061C3520FBF43100FBF531229F07D02F7D829EA7D02F7DA39D07D0289D05A83" +
+            "F83F7605B83F000000C3" },
             new[] { "0x46A9C0",
             "8B1D109446006BDB27031D388C4300C3" },
             new[] { "0x46A9D8",
@@ -477,6 +488,74 @@ static partial class TNPlus
     static int swGroup = 0, swOn = 0;               // next group, groups in place
     static bool swPending = false, swSaid = false;
     static double swSince = 0;
+    // Terra Nova Uplink shows the missions itself and keeps the game's own window hidden: what the game may leave out
+    // while nobody looks at it (ini unseen, off by default; true 16:9 848x480 only, the display Uplink runs it in).
+    // 1: that window is not filled (flush in tools/hd_mod.py). By itself it changes nothing: Uplink's bridge says
+    // "nobody looks" by moving a date a second ahead of the game's clock (Until), again and again, so that everything
+    // comes back by itself when it stops, and it reads here (UNSEEN_MARK) that this TN+ knows the word.
+    // 2: nor is the 3D view painted (TryNoDraw below); that part is only said once its code is in the game.
+    static int OptUnseen = 0;
+    const int UNSEEN_MARK = 0x4E550000, UNSEEN_WINDOW = 64;      // "UN" in the word's high half
+    static void SetUnseen()
+    {
+        if (HdPayload.Unseen == 0 || hdState != 1) return;
+        WriteInt(HdPayload.Unseen, UNSEEN_MARK | (OptUnseen > 0 ? UNSEEN_WINDOW : 0) | (OptUnseen > 1 && noDrawState == 1 ? NoDraw.View : 0));
+    }
+
+    // unseen = 2: the 3D view goes without its pixels too (tools/nodraw.py): the game works its whole view out as always
+    // and only the filling is left out. The module takes the place of one call, put in after the speed fixes, whose place
+    // in the HD buffer it takes over; of the two calls that open a question or "Paused": the game draws nothing while
+    // those are up, so it draws one whole picture first; of the one that says how far the hills are walked: for nobody
+    // no further than the game looks for units and trees; and of the three that draw a shot's streak and its trail, which
+    // count the game's turns: the same length in turns shorter than 16 ms. All of them together, or none.
+    static int noDrawState = 0;                     // 0 to do, 1 in place, -1 unavailable
+    static bool noDrawPending = false;
+
+    // Only where hits, walking, the jump jets and the armour go by the clock (ini hit_fix, phys_fix, jets): the game makes
+    // up to twice as many turns when nothing is painted. Without one of them, the window alone, as with unseen = 1.
+    static bool AllByTheClock() { return hitFixState == 1 && physFixState == 1 && jetsState == 1 && clockFixState == 1; }
+
+    static void TryNoDraw()
+    {
+        if (OptUnseen < 2 || noDrawState != 0 || hdState != 1 || !AllByTheClock()) return;
+        if (HdPayload.SpeedList == 0) { noDrawState = -1; Say("No-picture mode: only in the 848x480 display", 300, 300); return; }
+        if (OptSpeedFix && !swSaid) return;                         // the speed fixes still use that place
+        uint x = ReadUInt(HdPayload.XCode);
+        if (x == 0 || ReadUInt(HdPayload.SpeedList) != 0) return;   // no HD buffer yet, or a list still to be copied
+        int L = HdPayload.English ? 0 : 1, there = 0, before = 0;
+        uint page = (x + 0xFFF) & ~0xFFFu, P = page + (uint)NoDraw.Off;
+        var list = new System.IO.MemoryStream();
+        for (int i = 0; i < NoDraw.Call[L].Length; i++)
+        {
+            uint at = NoDraw.Call[L][i];
+            byte[] cur = Read(at, 5), want = NearCall(at, P + (uint)NoDraw.Ours[i]);
+            if (cur == null) return;
+            if (Same(cur, want)) there++;
+            if (Same(cur, NearCall(at, NoDraw.Goal[L][i]))) before++;
+            list.Write(BitConverter.GetBytes(at), 0, 4); list.Write(BitConverter.GetBytes(5), 0, 4); list.Write(want, 0, 5);
+        }
+        if (there == NoDraw.Call[L].Length) { noDrawState = 1; SetUnseen(); Say("No-picture mode ready", 0); return; }
+        bool ok = before == NoDraw.Call[L].Length && !noDrawPending;
+        for (int i = 0; ok && i < NoDraw.Known[L].Length; i += 2) { byte[] k = Read(NoDraw.Known[L][i], 1); ok = k != null && k[0] == (byte)NoDraw.Known[L][i + 1]; }
+        if (!ok) { noDrawState = -1; Say("No-picture mode unavailable: unexpected game code", 300, 300); return; }
+        byte[] code = Hex(NoDraw.Code[L]);
+        BitConverter.GetBytes((int)(NoDraw.Goal[L][0] - (P + (uint)NoDraw.Rel[L] + 4))).CopyTo(code, NoDraw.Rel[L]);
+        Write(P, code);
+        list.Write(new byte[4], 0, 4);
+        byte[] b = list.ToArray();
+        Write(page + (uint)NoDraw.List, b);
+        if (!Same(Read(P, code.Length), code) || !Same(Read(page + (uint)NoDraw.List, b.Length), b)) return;
+        noDrawPending = true;
+        WriteInt(HdPayload.SpeedList, (int)(page + (uint)NoDraw.List));   // the game copies it when its next 3D frame starts
+    }
+
+    static byte[] NearCall(uint at, uint to)
+    {
+        byte[] b = new byte[5]; b[0] = 0xE8;
+        BitConverter.GetBytes((int)(to - at - 5)).CopyTo(b, 1);
+        return b;
+    }
+
     static void SpeedWideReset() { swGroup = swOn = 0; swPending = swSaid = false; }
     static void TrySpeedWide(double now)
     {
@@ -560,22 +639,38 @@ static partial class TNPlus
         if (OptTerrainFps <= 0 || OptSmoothCells > 0 || OptDetail != 2 || !farTerrain || smoothState != 1 || hdState != 1 || !haveDetail)
             return;
         if (ringGuardState != 1) return;                // a shorter ring written while the game draws: only with the guard
+        int max = SMOOTH_FAR[2], min = SMOOTH_TO[2], cur = adaptCells > 0 ? adaptCells : max;
+        AdaptMeasure(now, cur, min, max);
+        if (adaptDir == 0 || now < adaptStepAt || cur + adaptDir < min || cur + adaptDir > max) return;
+        adaptCells = cur + adaptDir;
+        adaptStepAt = now + adaptPace;
+        if (adaptDir > 0) adaptGrewAt = now;
+        FixDetail(DETAIL_RINGS[OptDetail]);
+    }
+
+    // once a second: which way the ring goes until the next measure (adaptDir), and how fast
+    static void AdaptMeasure(double now, int cur, int min, int max)
+    {
         int frames = ReadInt(HdPayload.Frames);
-        if (adaptT < 0 || now - adaptT > 3.0) { adaptT = now; adaptFrames = frames; return; }   // (re)start the window
+        if (adaptT < 0 || now - adaptT > 3.0) { adaptT = now; adaptFrames = frames; adaptDir = 0; return; }   // (re)start the window
         if (now - adaptT < 1.0) return;
         double fps = (frames - adaptFrames) / (now - adaptT);
         adaptT = now; adaptFrames = frames;
-        if (fps < 5 || now < adaptHold) { adaptGood = 0; return; }   // menus, pause; or a change still settling
-        int max = SMOOTH_FAR[2], min = SMOOTH_TO[2], cur = adaptCells > 0 ? adaptCells : max;
-        int next = cur;
-        adaptGood = fps * 0.8 > OptTerrainFps + 2 ? adaptGood + 1 : 0;
-        if (fps < OptTerrainFps - 2 && cur > min) { next = Math.Max(min, cur - 8); adaptNoGrow = now + 10.0; }
-        else if (adaptGood >= 3 && now >= adaptNoGrow && cur < max) next = Math.Min(max, cur + 8);
-        if (next == cur) return;
-        adaptCells = next;
-        adaptHold = now + 2.0;
-        adaptGood = 0;
-        FixDetail(DETAIL_RINGS[OptDetail]);
+        adaptDir = 0;
+        if (fps < 5) { adaptGood = 0; return; }         // menus, pause
+        // (unseen = 2: unpainted pictures come far faster, over 200 a second standing still, and say nothing of what the
+        // ground costs once it is painted again: it may get shorter, never longer)
+        adaptGood = OptUnseen < 2 && fps * 0.8 > OptTerrainFps + 2 ? adaptGood + 1 : 0;
+        if (adaptGrewAt >= 0 && now - adaptGrewAt >= 60) adaptWait = 10;              // the last growth held
+        if (fps < OptTerrainFps - 2 && cur > min)
+        {
+            adaptDir = -1;
+            adaptPace = fps < OptTerrainFps * 0.75 ? 0.25 : 0.5;
+            if (adaptGrewAt >= 0 && now - adaptGrewAt < 30) adaptWait = Math.Min(160, adaptWait * 2);
+            adaptGrewAt = -1;
+            adaptNoGrow = now + adaptWait;
+        }
+        else if (adaptGood >= 3 && now >= adaptNoGrow && cur < max) { adaptDir = 1; adaptPace = 1; }
     }
 
     // Terrain crash guard. The game draws each cell of its list of polygon cells with the routine of the cell's ring
@@ -587,6 +682,14 @@ static partial class TNPlus
     // its new end in the first far ring. Those are whole polygon cells, so the empty entry of type 0 is given the
     // polygons' routine (type 2): they are drawn as they would have been, and the next frame has the new end.
     // The table is found with the drawing loops (RING_SIG); where it is not, the ring is not adapted (AdaptTerrain).
+    //
+    // Steady ground (HD 1280x720, ini steady_ground). The game draws the ground textures in true perspective only in ring type 1
+    // (up to 4 cells around the player); past it type 2's routine bends them, and at every cell he walks a whole arc of
+    // cells changes routine: the ground jumped along a circle around him, by up to 30 pixels in 1280x720. With types 0
+    // and 2 given type 1's routine there is no such line any more, in the cockpit cameras either. Same arguments, same
+    // triangles, more work per pixel: with the game's routine alone about a fifth of the frame rate, with ours (TryGroundFast, 1280x720
+    // only) nothing (mission 37). So not in the other displays. It stays as it is until the game is started again.
+    static bool OptSteadyGround = true;             // ini steady_ground
     static bool haveRingDraw;
     static uint aRingDraw;                          // the drawing routines by ring type
     static int ringGuardState = 0;                  // 0 to do, 1 in place, -1 unavailable
@@ -596,10 +699,25 @@ static partial class TNPlus
         if (!haveRingDraw) return;
         byte[] t = Read(aRingDraw, 12);
         uint none = BitConverter.ToUInt32(t, 0), near = BitConverter.ToUInt32(t, 4), poly = BitConverter.ToUInt32(t, 8);
-        if (poly != 0 && none == poly) { ringGuardState = 1; return; }      // already in place
-        if (none != 0 || near == 0 || poly == 0 || !Inside(near, 16) || !Inside(poly, 16) || Math.Abs((long)poly - near) > 0x2000) return;
-        Write(aRingDraw, BitConverter.GetBytes(poly));
-        if (ReadUInt(aRingDraw) == poly) ringGuardState = 1;
+        groundEntry = 0;
+        if (none == poly && GroundIsAt(none))                               // TN+ started again: the ground's own drawer is there
+        {
+            if (near != none) { near = none; WriteInt(aRingDraw + 4, (int)near); }
+            groundEntry = near;
+        }
+        if ((none != 0 && none != poly) || near == 0 || poly == 0 || !Inside(near, 16) || !Inside(poly, 16) || Math.Abs((long)poly - near) > 0x2000) return;
+        bool steady = OptSteadyGround && OptHd720 && TrueWideActive();
+        if (steady && near == poly && none == 0 && SigAt(GroundFast.SigNear, near - GroundFast.FarAt) != null) near -= GroundFast.FarAt;    // perspective off in the game's options
+        uint far = steady ? near : poly;
+        if (none != far || poly != far)                                     // else already in place
+        {
+            t = new byte[12];
+            BitConverter.GetBytes(far).CopyTo(t, 0); BitConverter.GetBytes(near).CopyTo(t, 4); BitConverter.GetBytes(far).CopyTo(t, 8);
+            Write(aRingDraw, t);
+            if (!Same(Read(aRingDraw, 12), t)) return;
+        }
+        ringGuardState = 1;
+        if (steady) Say("Steady ground: its textures in true perspective at every distance", 0);
     }
 
     static void TrySmooth()
@@ -793,6 +911,10 @@ static partial class TNPlus
     // left a remainder of 1 to 3, and speed / slice no longer fits in 32 bits with such a slice.
     static readonly uint[] PHYSFIX2_AT = { 0x3121DA, 0x311F5A };
     static readonly byte[] PHYSFIX2_OLD = { 0x81, 0xFD, 0x8F, 0x02, 0x00, 0x00 }, PHYSFIX2_NEW = { 0x81, 0xFD, 0x83, 0x00, 0x00, 0x00 };
+    // With the jets by the clock (ini jets, below) what is left under 5 ms waits again (cmp ebp,0x137). A jump's kick is played
+    // by the next step, which multiplies it by 1 / its length: 150 x 250 in 4 ms, more than the engine's numbers hold (32767),
+    // and the suit is kicked down. Such turns only come above some 120 pictures a second. The time that waits is not lost.
+    static readonly byte[] PHYSFIX2_JETS = { 0x81, 0xFD, 0x37, 0x01, 0x00, 0x00 };
     // Third part, and the second never goes in without it: for a body on the ground the engine doubles a limit, 32 at
     // first, until it is above speed / slice, on each axis (0x312F43 French / 0x312CC3 English). It compares signed
     // numbers: past 16384 the limit turns negative, then zero, and the loop never ends: the game stands still for good.
@@ -808,6 +930,35 @@ static partial class TNPlus
         return Hex("3B16" + loop + "3B17" + loop + "3B13" + loop);
     }
     static int physFixState = 0;
+
+    // The jump jets count pictures, not time. While the button is held on the ground, the suit gets a kick upwards at every
+    // SECOND picture until it is a quarter of a cell up; then the thrust takes over. The more pictures a second, the more
+    // kicks before that, the higher the jump. The game's own code, button held 1.2 s: 4.8 cells at 25 pictures a second
+    // (3 kicks), 5.5 at 40, 8.0 at 62 (4 kicks), 10.3 at 83 (5 kicks). With `jets` set, a kick comes every so many
+    // milliseconds instead: the routine is given the length of its turn, the counter adds it up in place of 1, and what is
+    // over at a kick counts for the next one, so their pace is the same at every number of pictures (the first kick at
+    // once, the next ones at the first picture past their date less 8 ms, half a picture). Then the height hardly changes
+    // either, for the player as for every unit with jets. Off (0): how high one jumps has become a habit, it is not ours to
+    // change alone. Same places and bytes in the French and English exe. (What the jets burn and the armour that comes back
+    // go with it: the clock fix, see TryNativeFixes; the armour alone: ini armour_back.)
+    //   mov al,[edx+3] / cmp al,1 / jb kick / ja kick / mov bx,[edx] / inc ebx / mov [edx],bx / cmp bx,2 (/ jb no kick)   becomes
+    //   cmp byte [edx+3],1 / je same / mov word [edx],ms+8 / jmp kick / same: add [edx],bx / cmp word [edx],ms (/ jb no kick)
+    //   and after the kick   mov word [edx],0   becomes   sub word [edx],ms / nop
+    const int JETS_1996 = 80;                       // two pictures of 40 ms: a calm PC of 1996, 25 pictures a second
+    static int OptJets = 0;                         // ini jets: ms between two kicks, 0 = the game's way
+    static int jetsState = 0;                       // 0 to do, 1 applied, -1 unavailable
+    static readonly uint[] JETS_AT = { 0x288F4A };
+    static readonly byte[] JETS_OLD = { 0x8A, 0x42, 0x03, 0x3C, 0x01, 0x72, 0x0F, 0x77, 0x0D, 0x66, 0x8B, 0x1A, 0x43, 0x66, 0x89, 0x1A, 0x66, 0x83, 0xFB, 0x02 };
+    static byte[] JetsNew(int ms) { return new byte[] { 0x80, 0x7A, 0x03, 0x01, 0x74, 0x07, 0x66, 0xC7, 0x02, (byte)(ms + 8), 0x00, 0xEB, 0x09, 0x66, 0x01, 0x1A, 0x66, 0x83, 0x3A, (byte)ms }; }
+    static readonly uint[] JETS2_AT = { 0x288F68 };
+    static readonly byte[] JETS2_OLD = { 0x66, 0xC7, 0x02, 0x00, 0x00 };
+    static byte[] Jets2New(int ms) { return new byte[] { 0x66, 0x83, 0x2A, (byte)ms, 0x90 }; }
+    // what the ini says, in what the game's compare can hold (one signed byte)
+    static int JetsMs(string v)
+    {
+        int ms;
+        return int.TryParse(v, out ms) && ms > 0 ? Math.Max(8, Math.Min(ms, 120)) : 0;
+    }
 
     // Idle gestures of the AI suits ran faster at high frame rates (a soldier standing still: 0.012 game units per
     // second of joint movement at 16 fps, 0.052 at 60). In the soldier animation (0x280A84), at rest, every call (one
@@ -847,7 +998,11 @@ static partial class TNPlus
     // buildings). Before raising them, the fixed limits that more objects would hit are lifted: the per-frame
     // object list (400 -> 1200 entries, two of its writers have no overflow check), the side buckets of the
     // entity walk (emptied up to 128 instead of the 3rd terrain ring) and the 120-row cap of that walk.
-    // Ranges are kept at 120 cells at most (the side buckets hold 128). FAR: scenery 30, ranges x2; MAX: 40, x3.
+    // Ranges are kept at 120 cells at most (the side buckets hold 128). FAR: scenery 30, ranges x2; MAX: 48, x3.
+    // The game also draws every plant that stands on its smooth ground, however far (281 objects on one view with that
+    // ring at 48 cells, 244 at 40). With 40 here, the trees between 40 and 48 cells came and went with the ring of
+    // SHARPER (AdaptTerrain); with 48, its longest, they no longer depend on it. 64 would hide the line better, but it
+    // draws twice as many objects (543) and costs 12 % of the frame rate when the ring is short.
     // Measured (HD, 500000 cycles): 17 -> 48 objects drawn on the same view, 66 -> 63.5 fps.
     struct CodePatch { public uint Fr, En; public string Old, OldEn, New; }
     static readonly CodePatch[] OBJ_PATCHES = {
@@ -872,7 +1027,7 @@ static partial class TNPlus
     // code part, at the main menu (like the other fixes)
     static void TryObjDist()
     {
-        int radius = OptObjDist == 1 ? 30 : 40;
+        int radius = OptObjDist == 1 ? 30 : SMOOTH_FAR[2];
         for (int lang = 0; lang < 2; lang++)
         {
             bool all = true, done = true;
@@ -943,6 +1098,20 @@ static partial class TNPlus
     [DllImport("user32.dll")] static extern IntPtr DispatchMessage(ref MSG msg);
     [DllImport("user32.dll")] static extern uint GetRawInputData(IntPtr hRaw, uint cmd, byte[] data, ref uint size, uint headerSize);
     [DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint ms);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool SetProcessInformation(IntPtr h, int cls, uint[] info, int size);
+    // Windows 11 may stop keeping the promise above for a program whose window is minimized or covered, which is TN+ during the
+    // game: the mouse look would then reach the game 64 times a second instead of some 400. These two bits ask it not to
+    // (IGNORE_TIMER_RESOLUTION 4, EXECUTION_SPEED 1: named in the mask, off in the state). An older Windows says no: nothing lost.
+    static bool KeepShortSleeps()
+    {
+        try
+        {
+            foreach (uint mask in new uint[] { 5, 1 })
+                if (SetProcessInformation(new IntPtr(-1), 4, new uint[] { 1, mask, 0 }, 12)) return true;   // -1 = this process, 4 = ProcessPowerThrottling
+        }
+        catch (EntryPointNotFoundException) { }     // Windows 7
+        return false;
+    }
     [StructLayout(LayoutKind.Sequential)] struct RAWINPUTDEVICE { public ushort UsagePage, Usage; public uint Flags; public IntPtr Target; }
     [StructLayout(LayoutKind.Sequential)] struct MSG { public IntPtr hwnd; public uint message; public IntPtr wParam, lParam; public uint time; public int x, y; }
     [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
@@ -1178,7 +1347,7 @@ static partial class TNPlus
             left.Add(Sec("GAMEPLAY"));
             left.Add(Opt("9", "Projectile hit fix", Sw(OptHitFix), null, 0));
             left.Add(Opt("0", "Physics speed fix", Sw(OptPhysFix), null, 0));
-            left.Add(Opt("S", "Thicker smoke", Sw(OptThickSmoke), null, 0));
+            left.Add(Opt("S", "Reactive smoke", Sw(OptThickSmoke), null, 0));
             right.Add(Sec("LAUNCH"));
             right.Add(Line(S("  "), S(" L ", ConsoleColor.Black, ConsoleColor.Cyan), S(" "), S(" " + TARGET_NAMES[LaunchTarget] + " ", ConsoleColor.Black, ConsoleColor.Yellow),
                 S(LaunchTarget > 0 ? "  320x400, no HD" : "  the full game", ConsoleColor.DarkGray)));
@@ -1387,6 +1556,7 @@ static partial class TNPlus
     // Music: AWE32 and Roland = General MIDI on the MPU-401 (DOSBox plays it with FluidSynth and the AWE32 bank,
     // or with the system synthesizer), FM = the original Sound Blaster synthesis. Written in the TN.CFG of the game
     // or demo being launched (original kept once).
+    static bool RolandPort(string line) { return line.Trim().StartsWith("midi_io ") && line.Trim().Substring(8).Trim() == "816"; }
     static void ApplyMusic(string dirName)
     {
         int music = EffectiveMusic();
@@ -1406,6 +1576,16 @@ static partial class TNPlus
                 string line = w[0] + " " + w[1];
                 if (i < 0) { lines.Add(line); changed = true; }
                 else if (lines[i].Trim() != line) { lines[i] = line; changed = true; }
+            }
+            // FM looks for its chip at midi_io only: at Roland's 816 there is none, and the game has no music at all. The port of the
+            // first TN.CFG again, or no port (the game then finds the chip by itself).
+            int io = music == 1 ? lines.FindIndex(RolandPort) : -1;
+            if (io >= 0)
+            {
+                string kept = cfg + ".tnplus-original";
+                string own = File.Exists(kept) ? new List<string>(File.ReadAllLines(kept)).Find(l => l.Trim().StartsWith("midi_io ") && !RolandPort(l)) : null;
+                if (own != null) lines[io] = own; else lines.RemoveAt(io);
+                changed = true;
             }
             if (!changed) return;
             if (!File.Exists(cfg + ".tnplus-original")) File.Copy(cfg, cfg + ".tnplus-original");
@@ -1647,6 +1827,39 @@ static partial class TNPlus
         return "[cpu]\r\ncpu_cycles = " + CpuCycles + "\r\ncpu_cycles_protected = auto\r\ncpu_throttle = true\r\n";
     }
 
+    // DOSBox shows the DOS screen at the DOS mode's own rate, 70 times a second in every mode of the game. A picture waits for the next
+    // of those turns, then DOSBox takes a whole turn to draw it: 21 ms between the game's last pixel and the player's
+    // screen, and a game at 75 to 95 pictures a second has pictures nobody sees. Three times that rate (210) makes it 7 ms.
+    //   presentation_mode = vfr           only a new picture is handed to the screen; `auto` would hand all 210 of them to a
+    //                                     fast screen, and lose new ones on a 60 Hz screen
+    //   vga_render_per_scanline = false   DOSBox draws its screen in 4 parts instead of line by line: pays for the 140 turns more
+    // The same on a 60, 144 or 240 Hz screen. The game waits for the turns of the screen in its fades only: see RETRACE_AT.
+    // Not for the demos (their fades are elsewhere), nor when the player's own config sets a rate, a mode or the vsync
+    // (every picture would then wait for the screen), nor in Uplink, whose hidden game shows its screen to nobody.
+    const int SCREEN_TURNS = 3;                     // of the emulated screen for one of the 1996 screen
+    static bool quickScreen = false;                // the game was started with that rate
+    static string ScreenSection(string db, int target)
+    {
+        quickScreen = false;
+        if (target != 0) return "";
+        string rate = "dos_rate = " + 70 * SCREEN_TURNS;
+        if (ExtraConf != null) { quickScreen = Regex.IsMatch(ReadConf(ExtraConf), @"(?m)^\s*" + rate + @"\s*$"); return ""; }
+        string own = ReadConf(Path.Combine(db, "dosbox_terranova_windows.conf"));
+        foreach (string s in new[] { "dos_rate:default", "presentation_mode:auto", "vsync:auto|off|false" })
+        {
+            Match m = Regex.Match(own, @"(?m)^\s*" + s.Split(':')[0] + @"\s*=\s*(\S+)");
+            if (m.Success && Array.IndexOf(s.Split(':')[1].Split('|'), m.Groups[1].Value.ToLowerInvariant()) < 0) return "";
+        }
+        quickScreen = true;
+        return "[dosbox]\r\n" + rate + "\r\nvga_render_per_scanline = false\r\n[sdl]\r\npresentation_mode = vfr\r\n";
+    }
+
+    static string ReadConf(string path)
+    {
+        try { return File.ReadAllText(path); }
+        catch { return ""; }
+    }
+
     // The digital editions (Steam, GOG) start the full game through a DOS menu of their own, TNOVA.BAT at the game root:
     // it waits for a key (1 = play) and comes back when the game is left (Q closes DOSBox). Its option 1 does
     // CD ..\TNOVA from the root, CLS, CALL TN.BAT and sets nothing else: the same in place of the menu's line starts
@@ -1686,7 +1899,7 @@ static partial class TNPlus
         bool mid = GameKeys.Exists(g => g.Mouse == 1) || Array.IndexOf(ToolMouse, 1) >= 0;
         string scale = OptScaling == 1 ? "[sdl]\r\noutput = opengl\r\n[render]\r\nglshader = sharp\r\n" : "";
         // the key map copy is for the KEYBOARD tab, which needs the full game's prepared exe (not the demos)
-        File.WriteAllText(path, CpuSection(db) + scale + (target == 0 ? LaunchMapper(db) : "") + (mid ? "[mouse]\r\nmouse_middle_release = false\r\n" : "") + text);
+        File.WriteAllText(path, CpuSection(db) + ScreenSection(db, target) + scale + (target == 0 ? LaunchMapper(db) : "") + (mid ? "[mouse]\r\nmouse_middle_release = false\r\n" : "") + text);
         return path;
     }
 
@@ -1820,6 +2033,7 @@ static partial class TNPlus
         const int VK_ESCAPE = 0x1B, VK_SPACE = 0x20, VK_LCONTROL = 0xA2, VK_LSHIFT = 0xA0;
         RawMouse mouse = new RawMouse();
         timeBeginPeriod(1);                         // 1-2 ms sleeps instead of ~15.6 ms: smoother
+        KeepShortSleeps();
 
         int distMode = OptDistance;
         bool freelook = false, noclip = false, prevF = false, prevN = false, prevD = false, gapPrev = false;
@@ -1857,8 +2071,8 @@ static partial class TNPlus
                     SpanGameLeft();
                     RunGameLeft();
                     freelook = noclip = false; blocks.Clear(); frozen = false; Unclip();
-                    hitFixState = 0; physFixState = 0; smokeState = 0; skyFixState = 0; droneFixState = 0; soundFixState = 0; skyPicState = 0; uiFixState = 0; zoomFixState = 0; turretFixState = 0; descrFixState = 0; ashfordState = 0; fillerFixState = 0; irFixState = 0; viewFixState = 0; affineState = 0; smallState = 0; objState = 0; objWritten = null; smoothState = 0; fovState = 0;
-                    ringGuardState = 0;
+                    columnState = 0; hitFixState = 0; physFixState = 0; jetsState = 0; smokeState = 0; skyFixState = 0; droneFixState = 0; soundFixState = 0; pauseFixState = 0; clockFixState = 0; skyPicState = 0; uiFixState = 0; zoomFixState = 0; retraceState = 0; turretFixState = 0; descrFixState = 0; ashfordState = 0; fillerFixState = 0; irFixState = 0; viewFixState = 0; affineState = 0; smallState = 0; presentState = 0; objState = 0; objWritten = null; smoothState = 0; fovState = 0;
+                    ringGuardState = 0; groundState = 0; groundEntry = 0; outlineState = 0; walkState = 0;
                     keysState = 0; keysActive = false;
                     hdEarly = 0; menuState = 0; menuTries = 0; fovSince = DateTime.MinValue;
                     if (hdState == 1 || launched == null) hdState = 0;   // game left (back to the edition's menu too, edition_menu = 1):
@@ -1882,9 +2096,10 @@ static partial class TNPlus
                 else if (menuState == 1 && now - lastMenu > 1) { lastMenu = now; MenuWideCheck(); }
                 if (OptHD && hdState == 0 && now - lastHd > 0.5) { lastHd = now; TryHdInject(); }
                 if (OptHitFix && hitFixState == 0 && now - lastHit > 0.5) { lastHit = now; TryHitFix(); }
+                if (OptJets > 0 && jetsState == 0 && now - lastPhys > 0.5) TryJets();
                 if (OptPhysFix && physFixState == 0 && now - lastPhys > 0.5) { lastPhys = now; TryPhysFix(); }
-                if (OptThickSmoke && smokeState == 0 && now - lastPhys > 0.5)
-                    smokeState = TryPieces(SMOKE_AT, SMOKE_OLD, SMOKE_NEW, "Thicker smoke", "smoke grenades make a thicker cloud that lasts longer");
+                if ((OptThickSmoke ? smokeState == 0 || smokeState == 2 : smokeState == 0 || smokeState == 1) && now - lastPhys > 0.5) TrySmoke();
+                if (OptThickSmoke && smokeState == 1 && now - lastSmoke > 0.05) { lastSmoke = now; SmokeBlend.Look(Read, Write, smokeLang, Environment.TickCount); }     // its colours
                 if (OptObjDist > 0 && objState == 0 && now - lastPhys > 0.5) TryObjDist();
                 if (OptDetail > 0 && smoothState == 0 && now - lastPhys > 0.5) TrySmooth();
                 if ((OptFov > 0 || WideActive() || TrueWideActive()) && fovState == 0 && now - lastPhys > 0.5) TryFov();
@@ -1894,21 +2109,25 @@ static partial class TNPlus
                 if (OptRun && now - lastRun > 0.01) { lastRun = now; RunTick(); }
                 if (uiFixState == 0 && now - lastPhys > 0.5)
                     uiFixState = TryFix(UIFIX_AT, UIFIX_OLD, UIFIX_NEW, "End-of-mission freeze guard", "no more black screen when a mission ends");
-                if (now - lastCave > 0.5 && (!OptHD || hdState != 0) && (zoomFixState == 0 || (OptHitFix && turretFixState == 0) ||
-                    (OptPhysFix && descrFixState == 0) || fillerFixState == 0 || irFixState == 0 || irFixState == 1 || viewFixState == 0 || viewFixState == 1 ||
-                    (OptSpeedFix && affineState == 0) || smallState == 0 || ashfordState == 0 || skyFixState == 0 || droneFixState == 0 || soundFixState == 0 || (OptSkyPictures && skyPicState == 0)))
+                if (now - lastCave > 0.5 && (!OptHD || hdState != 0) && ((ClockPieces() > 0 && clockFixState == 0) || zoomFixState == 0 || (quickScreen && retraceState == 0) || (OptHitFix && turretFixState == 0) ||
+                    (OptPhysFix && descrFixState == 0) || columnState == 0 || fillerFixState == 0 || irFixState == 0 || irFixState == 1 || viewFixState == 0 || viewFixState == 1 ||
+                    (OptSpeedFix && affineState == 0) || smallState == 0 || presentState == 0 || groundState == 0 || ashfordState == 0 || skyFixState == 0 || droneFixState == 0 || soundFixState == 0 || (OptPauseFix && pauseFixState == 0) || (OptSkyPictures && skyPicState == 0)))
                 {
                     lastCave = now;
+                    if (quickScreen && retraceState == 0) TryRetrace();
                     if (zoomFixState == 0) TryZoomFix();
                     if (OptHitFix && turretFixState == 0) TryTurretFix();
                     if (OptPhysFix && descrFixState == 0) TryDescramblerFix();
+                    if (columnState == 0) TryColumnFix();
                     if (fillerFixState == 0) TryFillerFix();
                     if (irFixState == 0 || irFixState == 1) TryIrFix();
                     if (viewFixState == 0 || viewFixState == 1) TryViewFix();
                     if (OptSpeedFix && affineState == 0) TryAffineFix();
                     if (smallState == 0) TrySmallViews();
+                    if (presentState == 0) TryPresent();
+                    if (groundState == 0) TryGroundFast();
                     if (ashfordState == 0) TryAshfordFix();
-                    if (skyFixState == 0 || droneFixState == 0 || soundFixState == 0 || (OptSkyPictures && skyPicState == 0)) TryNativeFixes();
+                    if (skyFixState == 0 || droneFixState == 0 || soundFixState == 0 || (OptPauseFix && pauseFixState == 0) || (ClockPieces() > 0 && clockFixState == 0) || (OptSkyPictures && skyPicState == 0)) TryNativeFixes();
                 }
                 bool plain = !Down(VK_MENU) && !Down(VK_CONTROL);   // Alt / Ctrl + key: the game's (Alt+H = hold fire)
 
@@ -1954,9 +2173,11 @@ static partial class TNPlus
                 if (changed) { distMode = (distMode + 1) % DIST_NAMES.Length; Say("View distance: " + DIST_NAMES[distMode], 700 + 250 * distMode, 90); }
                 if (changed || now - lastFix > 1.0) { lastFix = now; PeriodicFixes(distMode); }
                 AdaptTerrain(now);
+                KeepGround(now);
                 FpsCounter(now);
                 SpeedFixReport();
                 TrySpeedWide(now);
+                TryNoDraw();
 
                 // --- toggles (rising edges, game in the foreground only)
                 bool f = OptFreelook && fg && ((plain && Down(vkFree)) || toolMouse(0));
@@ -2202,6 +2423,7 @@ static partial class TNPlus
             if (r >= 20 && r <= 2000)
             {
                 byte[] t = FogTable(DIST_R[distMode] > 0 ? DIST_R[distMode] : r);
+                if (DIST_R[distMode] > 0) FogPastSmooth(t, SmoothReach());
                 byte[] cur = Read(aFogTable, 2048);
                 bool same = true;
                 for (int i = 0; i < 2048 && same; i++) same = cur[i] == t[i & 1023];
@@ -2321,9 +2543,45 @@ static partial class TNPlus
         physFixState = TryFix(PHYSFIX_AT, PHYSFIX_OLD, PHYSFIX_NEW, "Physics speed fix", "walking speed no longer depends on the frame rate");
         // (the landing fix first: without it the smoothing's short slices can stop the game)
         if (physFixState == 1 && TryFix(LANDFIX_AT, LANDFIX_OLD, LANDFIX_NEW, "Landing fix", "a hard landing cannot stop the game") == 1)
-            TryFix(PHYSFIX2_AT, PHYSFIX2_OLD, PHYSFIX2_NEW, "Physics smoothing", "movement on every frame");
+            TryFix(PHYSFIX2_AT, PHYSFIX2_OLD, Smoothing(), "Physics smoothing", "movement on every frame");
         if (physFixState == 1 && TryFix(IDLEFIX2_AT, IDLEFIX2_OLD, IDLEFIX2_NEW, "Idle turn speed", "soldiers turn at the original pace") == 1)
             TryFix(IDLEFIX_AT, IDLEFIX_OLD, IDLEFIX_NEW, "Idle animation fix", "soldiers fidget at the original pace");
+    }
+
+    // the smoothing that goes with the ini's jets; TN+ opened again: this game keeps the one it has
+    static byte[] Smoothing()
+    {
+        byte[] ours = OptJets > 0 ? PHYSFIX2_JETS : PHYSFIX2_NEW, other = OptJets > 0 ? PHYSFIX2_NEW : PHYSFIX2_JETS;
+        foreach (uint at in PHYSFIX2_AT)
+            if (Same(Read(at, other.Length), other)) return other;
+        return ours;
+    }
+
+    static void TryJets()
+    {
+        byte[] a = Read(JETS_AT[0], JETS_OLD.Length), b = Read(JETS2_AT[0], JETS2_OLD.Length);
+        int ms = a != null && a.Length == JETS_OLD.Length ? a[19] : 0;
+        if (Same(a, JetsNew(ms)) && Same(b, Jets2New(ms))) { jetsState = 1; return; }     // TN+ opened again: this game keeps its number
+        // two places that go together: the second first, and only when both are the game's own
+        bool own = Same(a, JETS_OLD) && Same(b, JETS2_OLD);
+        if (own) { Write(JETS2_AT[0], Jets2New(OptJets)); own = Same(Read(JETS2_AT[0], JETS2_OLD.Length), Jets2New(OptJets)); }
+        jetsState = TryFix(own ? JETS_AT : new uint[0], JETS_OLD, JetsNew(OptJets), "Jump jets", "the same height at any frame rate (a kick every " + OptJets + " ms)");
+    }
+
+    // The game waits for the turn of the screen in one routine: before each step of its fades, and once when the view or the
+    // video mode changes. With DOSBox's screen three times faster (ScreenSection) it waits three turns: same fades.
+    //   0x2E435C (French) / 0x2E421C (English): mov eax,[driver] becomes jmp to a cave, in two holes between our other ones (this
+    //   page holds code only: nothing written there makes DOSBox translate it again)
+    //   edx = port 3DA, ah = 3 / until its bit 3 falls, then until it rises / three times / eax = 1, what the game's routine gave
+    const uint RETRACE_CAVE = 0x46A0ED, RETRACE_END = 0x46A0A7;
+    static readonly uint[][] RETRACE_AT = { new uint[] { RETRACE_CAVE, RETRACE_END, 0x2E421C }, new uint[] { RETRACE_CAVE, RETRACE_END, 0x2E435C } };
+    const string RETRACE_CODE = "5266BADA03B403ECA80875FBECA80874FBEBA7", RETRACE_CODE2 = "FECC75495A6A0158C3";
+    static readonly string[][] RETRACE_OLD = { new string[] { "00000000000000000000000000000000000000", "000000000000000000", "A19CB14400" }, new string[] { "00000000000000000000000000000000000000", "000000000000000000", "A14CB24400" } };
+    static readonly string[][] RETRACE_NEW = { new string[] { RETRACE_CODE, RETRACE_CODE2, "E9CC5E1800" }, new string[] { RETRACE_CODE, RETRACE_CODE2, "E98C5D1800" } };
+    static int retraceState = 0;
+    static void TryRetrace()
+    {
+        retraceState = TryPieces(RETRACE_AT, RETRACE_OLD, RETRACE_NEW, "Fades", "at the original pace");
     }
 
     static void TryZoomFix()
@@ -2380,18 +2638,75 @@ static partial class TNPlus
     // exe the call it hooks is not there and the fix stays off without a word.
     static int ashfordState = 0;
 
-    // Thicker smoke (option): a smoke grenade's cloud is a particle system of the engine, made from record 11 of its
-    // particle type table (EN 0x35C390, FR 0x35C3B0, 0x44 bytes a type; only read, by the code that makes a system
-    // 0x2A6134 and by the one that brings a dead particle back 0x2A62DC). Smoke: 192 particles, life up to 120 (about
-    // 40 a second), a dead one back with 60 % chance (life 50 to 120) while 10 or more are left: half of the cloud is
-    // gone in ~4 s. Here 256 particles, life up to 200, back with 70 % chance (life 100 to 200): about twice as long,
-    // still thinning out on its own. The smoke entity (6/29) ends when its cloud is empty, so it lasts as long.
-    static int smokeState = 0;
-    static readonly uint[][] SMOKE_AT = { new uint[] { 0x35C67C }, new uint[] { 0x35C69C } };
-    const string SMOKE_REC_OLD = "C0000000200000000800000000000000080000000800000040000000100000002800000004000000320000007800000000000000FD000000FD000000000000003C000000";
-    const string SMOKE_REC_NEW = "0001000020000000080000000000000008000000080000004000000010000000280000000400000064000000C800000000000000FD000000FD0000000000000046000000";
-    static readonly string[][] SMOKE_OLD = { new[] { SMOKE_REC_OLD }, new[] { SMOKE_REC_OLD } };
-    static readonly string[][] SMOKE_NEW = { new[] { SMOKE_REC_NEW }, new[] { SMOKE_REC_NEW } };
+    // Reactive smoke (option; "Thicker smoke" up to 1.2.12): the game draws each of the 192 particles of a smoke grenade as a disc 40 / distance pixels
+    // wide, one pixel beyond 10 units, whatever the display: a thin dark column. Here a cloud about 7 units wide and 3
+    // high, drawn by a routine of ours (tools/smoke_cloud.py). It sits in code the game never runs and in a record its
+    // particle engine never uses, so it can be written while the game runs; the two effects of the grenade then name
+    // that record in place of the one it shares with trees and explosions (11, untouched): one byte each, on and off
+    // at any time. A cloud already there ends as it began, and stops shots and looks by the game's own rule once it is off.
+    // What it stops: in the game a cloud is an object 1 unit wide that stops a look or a shot with a chance of particles / 4 %,
+    // drawn at every ray, so an enemy soon saw through it and whoever stood beside its middle was never hidden. With the
+    // option on, the solid part of what one sees stops them, for the grenade's cloud only (COVER in the tool). A shot that
+    // enters it opens a hole there for two seconds, an explosion a wide one (HOLE in the tool): one sees and shoots through.
+    // And when the engine has no particle left, the other effects give way before the clouds. Five calls
+    // that the game has run long before change for all this: TN+ only points the engine's random numbers at our routine, which
+    // rewrites them from inside the game (DOSBox would not see it done from outside), and that pointer is the switch.
+    // The cloud is thick for 15 seconds, then clears; nothing is seen of it nor stopped by it after 26 (LIFE in the tool).
+    // It is transparent: each pixel is mixed with what is behind it, by a table of the mission's colours that TN+ makes and
+    // keeps in a block of memory that our drawer asks the game for (TNPlusBlend.cs).
+    // The option off is looked at once too: an earlier TN+ may have left the big cloud on in this same game.
+    static int smokeState = 0;          // 0 to look at, 1 on, 2 off, -1 unavailable
+    static int smokeLang = 0; static double lastSmoke = 0;
+    static void TrySmoke()
+    {
+        if (!OptThickSmoke)
+        {
+            for (int l = 0; l < 2; l++)
+                if (SmokeOurs(l)) for (int i = SmokeCloud.At[l].Length - SmokeCloud.Switches; i < SmokeCloud.At[l].Length; i++) Write(SmokeCloud.At[l][i], Hex(SmokeCloud.Off[l][i - SmokeCloud.At[l].Length + SmokeCloud.Switches]));
+            smokeState = 2;
+            return;
+        }
+        if (!FreeAreaReady()) return;
+        for (int l = 0; l < 2; l++)
+        {
+            int n = SmokeCloud.At[l].Length, ready = 0;
+            for (int i = 0; i < n; i++)
+            {
+                byte[] nw = Hex(SmokeCloud.New[l][i]), cur = Read(SmokeCloud.At[l][i], nw.Length);
+                if (cur == null) return;
+                if (Same(cur, nw) || Sha256(cur) == SmokeCloud.Sha[l][i]) ready++;
+            }
+            for (int i = 0; i < SmokeCloud.SiteAt[l].Length; i++)
+            {   // the calls the game will rewrite
+                byte[] cur = Read(SmokeCloud.SiteAt[l][i], 5);
+                if (cur == null) return;
+                if (!Same(cur, Hex(SmokeCloud.SiteOld[l][i])) && !Same(cur, Hex(SmokeCloud.SiteNew[l][i]))) ready = -1;
+            }
+            if (ready < n) continue;
+            for (int i = 0; i < n; i++)
+            {   // the code and the record first; the effects only once all of it is there
+                if (i == n - SmokeCloud.Switches && !SmokeOurs(l)) return;
+                Write(SmokeCloud.At[l][i], Hex(SmokeCloud.New[l][i]));
+            }
+            smokeState = 1; smokeLang = l; SmokeBlend.Forget();
+            Say("Reactive smoke ON: smoke grenades make a wide, thick cloud that hides, and shots open holes in it", 0);
+            return;
+        }
+        smokeState = -1;
+        Say("Reactive smoke unavailable: unexpected game code or memory", 300, 300);
+    }
+
+    // our code and record in the game of language l (0 English, 1 French)?
+    static bool SmokeOurs(int l)
+    {
+        for (int i = 0; i < SmokeCloud.At[l].Length - SmokeCloud.Switches; i++)
+        {
+            byte[] nw = Hex(SmokeCloud.New[l][i]);
+            byte[] cur = Read(SmokeCloud.At[l][i], nw.Length);
+            if (cur == null || !Same(cur, nw)) return false;
+        }
+        return true;
+    }
 
     // Clouds jumping while walking, drone damage reading a null energy record: two original bugs found and fixed by
     // Callemann in TNova Native, rewritten in place (tools/native_fixes.py). Mission code: only in a game TN+ started
@@ -2401,15 +2716,34 @@ static partial class TNPlus
     // Sky pictures (option, on by default): the Earth over the moon base and the night planet's moon kept the pixel
     // count they have in 320x400 whatever the display, a small egg in HD; now drawn at the angular size and the
     // proportions they have in the game's own 320x400 view (tools/sky_pictures_fix.py), same rules as the two above.
-    static int skyFixState = 0, droneFixState = 0, soundFixState = 0, skyPicState = 0;
+    // Pause fix (pause_fix, on by default): the game's questions ("Abort mission?") started its clock again once answered,
+    // even over a pause: after a No the units stood still, then made up for all that time at once (same tool, same rules).
+    // Clock fix: the armour that comes back to a suit, the health that comes back to a tank and what the jets burn are whole
+    // points a frame, the rest is lost: above 55 frames a second no armour comes back to anybody, where a PC of 1996 gave 25
+    // to 50 points a second, and the jets last longer. Now the points a second of the game's own tables, at any frame rate
+    // (same tool, same rules). Armour and health: ini armour_back, off for now, it changes the fights people have today.
+    // With the jets by the clock (ini jets) all three, whatever armour_back says.
+    static int skyFixState = 0, droneFixState = 0, soundFixState = 0, pauseFixState = 0, clockFixState = 0, skyPicState = 0;
+
+    // How many of the clock fix's three pieces are asked for, in their order: the suits' armour, the tanks' health, then what
+    // the jets burn, which goes with the jets by the clock only: burning by the clock but kicking by the picture, they would
+    // just last less long than today. (That one is the same code in both executables, the first two tell them apart: it
+    // never goes in alone)
+    static int ClockPieces() { return OptJets > 0 ? 3 : OptArmourBack ? 2 : 0; }
+    static T[][] ClockAsked<T>(T[][] all) { return Array.ConvertAll(all, p => { T[] q = new T[ClockPieces()]; Array.Copy(p, q, q.Length); return q; }); }
+
     static void TryNativeFixes()
     {
         if (!FreeAreaReady()) return;
-        if (!InPlaceSafe()) { skyFixState = droneFixState = soundFixState = -1; if (OptSkyPictures) skyPicState = -1; return; }
+        if (!InPlaceSafe()) { skyFixState = droneFixState = soundFixState = pauseFixState = clockFixState = -1; if (OptSkyPictures) skyPicState = -1; return; }
         if (OptSkyPictures && skyPicState == 0) skyPicState = TrySkyPictures();
         if (skyFixState == 0) skyFixState = TryPieces(NativeFixes.SkyAt, NativeFixes.SkyOld, NativeFixes.SkyNew, "Sky fix", "the clouds no longer jump while walking");
         if (droneFixState == 0) droneFixState = TryPieces(NativeFixes.DroneAt, NativeFixes.DroneOld, NativeFixes.DroneNew, "Drone damage fix", "no more null record read when a drone is hit");
         if (soundFixState == 0) soundFixState = TryPieces(NativeFixes.SoundAt, NativeFixes.SoundOld, NativeFixes.SoundNew, "Sound fix", "no more crash when too many sounds play at once");
+        if (OptPauseFix && pauseFixState == 0) pauseFixState = TryPieces(NativeFixes.PauseAt, NativeFixes.PauseOld, NativeFixes.PauseNew, "Pause fix", "a question answered No leaves the game paused");
+        if (ClockPieces() > 0 && clockFixState == 0)
+            clockFixState = TryPieces(ClockAsked(NativeFixes.ClockAt), ClockAsked(NativeFixes.ClockOld), ClockAsked(NativeFixes.ClockNew), "Clock fix",
+                "armour comes back " + (OptJets > 0 ? "and jets burn " : "") + "at the same pace at any frame rate");
     }
 
     // The game sizes a sky picture in the pixels of its own 320x400 display (51 x 82 for a 51 x 41 picture, see
@@ -2460,6 +2794,31 @@ static partial class TNPlus
         }
         if (!known) { ashfordState = -1; return; }
         ashfordState = TryPieces(AshfordFix.At, AshfordFix.Old, AshfordFix.New, "Ashford fix", "the Outfit screen lists him as deceased after he left");
+    }
+
+    // The game no longer freezes when the ground is seen from high up (the dropship's landing), an original bug: a sum past
+    // 2^31 in the drawing of the distant ground put a column 16128 rows above the picture, and the painter that starts from
+    // it wrote over the game's own program (tools/column_fix.py). Always on, in every display. Same length, no jump and no
+    // field the game rewrites: a block DOSBox translated before only does what the game always did, so it needs no fresh
+    // DOSBox. On an exe where one of the three places is something else, nothing is written and nothing said.
+    static int columnState = 0;
+    static void TryColumnFix()
+    {
+        if (!FreeAreaReady()) return;
+        for (int l = 0; l < ColumnFix.At.Length; l++)
+        {
+            bool known = true;
+            for (int i = 0; i < ColumnFix.At[l].Length; i++)
+            {
+                byte[] old = Hex(ColumnFix.Old[l][i]), cur = Read(ColumnFix.At[l][i], old.Length);
+                if (cur == null) return;
+                if (!Same(cur, old) && !Same(cur, Hex(ColumnFix.New[l][i]))) known = false;
+            }
+            if (!known) continue;
+            columnState = TryPieces(ColumnFix.At, ColumnFix.Old, ColumnFix.New, "Landing freeze fix", "no more freeze when the ground is seen from high up");
+            return;
+        }
+        columnState = -1;
     }
 
     // Polygon filler of the 3D library: DOSBox runs two of its habits through the interpreter, an opcode rewritten
@@ -2520,7 +2879,7 @@ static partial class TNPlus
             Say("Infrared speed fix unavailable: unexpected game code", 300, 300);
             return;
         }
-        if (irFixState != 1) return;
+        if (irFixState != 1 || (OptHD && hdState != 1)) return;     // TN+ started again on a game in another HD display: not its buffer
         uint x = ReadUInt(HdPayload.XCode);
         if (x == 0) return;                                         // no HD buffer yet (or no HD)
         int L = irLang;
@@ -2691,6 +3050,329 @@ static partial class TNPlus
         if (OptSmallViews) Say("Cockpit cameras in HD ON", 0);
     }
 
+    // HD 1280x720 without tearing (tools/hd720.py, PG_ASM). The HD code composes each picture straight into the screen
+    // DOSBox shows, and DOSBox reads that screen line by line while the game runs: a copy still going on gives a
+    // picture made of two of the game's frames (a tear, the near ground jumping when walking with the head down, about
+    // 3 to 14 % of the pictures). The module composes off screen in video memory and shows each picture by moving
+    // the screen's start to a page DOSBox is not reading (the way the game flips its own 320x400 pages), never
+    // waiting for the retrace: a picture that would land on the page being read is skipped instead. Our code only,
+    // position independent, in the HD buffer (XCode) after the cockpit camera module, which calls it at the end of
+    // each screen copy. It times the retrace with RDTSC: DOSBox's cputype auto or pentium (386 / 486 do not have it).
+    static bool OptTearFree = true;                 // ini tear_free
+    static int presentState = 0;        // 0 to do, 1 on, -1 not for this display (or off)
+    static void TryPresent()
+    {
+        if (HdPayload.PgCode == null || HdPayload.PgPtr == 0 || !OptTearFree || !DosboxHasTsc()) { presentState = -1; return; }
+        if (smallState == -1) { presentState = -1; return; }
+        if (smallState != 1) return;                                // the camera module calls this one
+        uint x = ReadUInt(HdPayload.XCode);
+        if (x == 0) return;
+        uint page = (x + 0xFFF) & ~0xFFFu, P = page + HdPayload.PgOff;
+        if (HdPayload.PgCode.Length > 0x1000 || P + 0x2000 > x + HdPayload.XCodeSize) { presentState = -1; return; }
+        uint cur = ReadUInt(HdPayload.PgPtr);
+        if (cur == P) { presentState = 1; return; }
+        if (cur != 0) { presentState = -1; return; }
+        Write(P + 0x1000, new byte[0x1000]);                         // its data: zero = start from scratch
+        Write(P, HdPayload.PgCode);
+        if (!Same(Read(P, HdPayload.PgCode.Length), HdPayload.PgCode) || !AllZero(Read(P + 0x1000, 0x1000))) return;
+        WriteInt(HdPayload.PgPtr, (int)P);
+        presentState = 1;
+        Say("HD without tearing ON", 0);
+    }
+
+    // The ground's own drawer (tools/ground_fast.py), for steady_ground in HD 1280x720. Steady ground gives every cell the game's
+    // true-perspective routine, which works most of its set-up out again on every row of every triangle: about a fifth of the frame
+    // rate. This one draws the same triangles, points and light from one set of planes a triangle, exact every 32 points (16 close
+    // by) and straight in between. It goes back to the game's routine for what it does not know: another kind of canvas,
+    // a texture that is not 64x64, a point outside the view, a view for which the library changes its own drawer or its light. Our code only (nothing of the game's in it), after the presentation's
+    // data in the HD buffer (XCode), in pages the game never ran code from; then the table of drawing routines points to it, which
+    // is data: the next cell uses it. Its addresses are read in the game's own code, from the routine it takes the place of.
+    static int groundState = 0;         // 0 to do, 1 on, -1 not for this display (or off, or unavailable)
+    static uint groundEntry = 0;        // the drawer in this game, 0 = not there
+    static double lastGround = 0;
+
+    static bool GroundIsAt(uint a)
+    {
+        byte[] first = new byte[7];                                 // its first instructions: no address in them
+        Array.Copy(Hex(GroundFast.Code), GroundFast.Entry, first, 0, first.Length);
+        return Inside(a, first.Length) && Same(Read(a, first.Length), first);
+    }
+
+    // The game writes its own routine for ring type 1 again at every mission and after its Options screen (0x29E185 with
+    // perspective, 0x29E190 without, by its detail setting): the cells close by went back to the slow routine.
+    static void KeepGround(double now)
+    {
+        if (groundEntry == 0 || now - lastGround < 0.5) return;
+        lastGround = now;
+        byte[] t = Read(aRingDraw, 12);
+        if (BitConverter.ToUInt32(t, 0) == groundEntry && BitConverter.ToUInt32(t, 8) == groundEntry && BitConverter.ToUInt32(t, 4) != groundEntry)
+            WriteInt(aRingDraw + 4, (int)groundEntry);
+    }
+
+    static void TryGroundFast()
+    {
+        if (hdState != 1 || ringGuardState == 0) return;
+        if (!OptSteadyGround || ringGuardState != 1 || HdPayload.XCodeSize < GroundFast.State + 4) { groundState = -1; return; }
+        // the game's own routine: type 0's since TryRingGuard. Type 1's is the game's to write: with perspective off in its
+        // options it is the other one by the time the first mission is there, and the drawer was given up for good
+        uint near = ReadUInt(aRingDraw), x = ReadUInt(HdPayload.XCode);
+        if (outlineState == 0) TryOutlineEntry(near);               // at the menu, before the first mission
+        if (walkState == 0) TryWalkEntries(near);
+        if (x == 0) return;                                         // no HD buffer yet
+        uint page = (x + 0xFFF) & ~0xFFFu, P = page + (uint)GroundFast.Off, E = P + (uint)GroundFast.Entry;
+        if (page + (uint)GroundFast.State + 4 > x + HdPayload.XCodeSize) { groundState = -1; return; }
+        if (near == E) { groundEntry = E; groundState = 1; return; }                 // TN+ started again on the same game
+        uint[] at = new uint[GroundFast.Names.Length];
+        int found = GroundAddresses(near, at);
+        if (found == 0) return;                                     // the 3D library has not been set up yet
+        if (found < 0) { groundState = -1; Say("Steady ground speed fix unavailable: unexpected game code", 300, 300); return; }
+        at[Array.IndexOf(GroundFast.Names, "STATE")] = page + (uint)GroundFast.State;
+        if (walkState == 1 && !WalkAddresses(near, at)) walkState = -1;     // (the entries are there: they go on to the game's own)
+        byte[] code = GroundCode(P, at);
+        Write(page + (uint)GroundFast.State, new byte[4]);
+        Write(P, code);
+        if (!Same(Read(P, code.Length), code)) return;
+        if (outlineState == 1) WriteInt(GroundFast.Ptr, (int)(P + (uint)GroundFast.Line));
+        if (walkState == 1) for (int i = 0; i < 2; i++) WriteInt(GroundFast.WalkPtr[i], (int)(P + (uint)GroundFast.Walks[i]));
+        byte[] t = new byte[12];
+        for (int i = 0; i < 12; i += 4) BitConverter.GetBytes(E).CopyTo(t, i);
+        Write(aRingDraw, t);
+        groundEntry = E; groundState = 1;
+        Say("Steady ground speed fix ON", 0);
+    }
+
+    // The line of the near ground (tools/ground_fast.py, LINE). The game keeps, column by column, how high the ground it has
+    // already drawn reaches, and leaves out the cells and the far hills behind it. A cell whose edge missed that line by one row,
+    // a matter of rounding, was drawn without being added to it: from there on the line stayed at the bottom of the picture,
+    // and everything behind the hill in front was drawn for nothing. Ours takes one row of play, and looks a second time at a half
+    // cell that had to wait for the other one. The game's routine starts with a jmp [pointer] put there at the menu, before it
+    // ever ran (DOSBox does not see a change made from outside in code it has already translated); the pointer goes to a stub that
+    // runs the game's own until the module is there.
+    static int outlineState = 0;        // 0 to do, 1 entry in place, -1 unavailable
+    static void TryOutlineEntry(uint near)
+    {
+        outlineState = -1;
+        uint line = OutlineAt(near);
+        if (line == 0) return;
+        byte[] first = Read(line, 7), stub = new byte[12], jmp = new byte[6];
+        if (first[0] == 0xFF) { outlineState = 1; return; }         // ours (OutlineAt has checked it)
+        first.CopyTo(stub, 0); stub[7] = 0xE9;
+        BitConverter.GetBytes(unchecked((int)(line + 7 - GroundFast.Stub - 12))).CopyTo(stub, 8);
+        jmp[0] = 0xFF; jmp[1] = 0x25; BitConverter.GetBytes(GroundFast.Ptr).CopyTo(jmp, 2);
+        if (!AllZero(Read(GroundFast.Stub, 12)) || ReadUInt(GroundFast.Ptr) != 0) return;
+        Write(GroundFast.Stub, stub);
+        WriteInt(GroundFast.Ptr, (int)GroundFast.Stub);
+        if (!Same(Read(GroundFast.Stub, 12), stub) || ReadUInt(GroundFast.Ptr) != GroundFast.Stub) return;
+        Write(line, jmp);
+        outlineState = 1;
+    }
+
+    // The walks of the cells (tools/ground_fast.py, WALK). Twice a picture the game goes over the 2,400 cells of the near ground, and
+    // for each it lays its corners in the texture, looks for things on it, cuts its triangles at the edge of the view and calls a
+    // routine to draw it, though four cells in five are not drawn. Ours does only what is needed, in the same order: same picture.
+    // Entries at the menu, like the outline test's.
+    static int walkState = 0;           // 0 to do, 1 entries in place, -1 unavailable
+    static readonly byte[] walkFirst = { 0x53, 0x51, 0x52, 0x56, 0x57, 0x55 };      // what the jmp takes the place of
+    static byte[] WalkJump(int i) { byte[] b = { 0xFF, 0x25, 0, 0, 0, 0 }; BitConverter.GetBytes(GroundFast.WalkPtr[i]).CopyTo(b, 2); return b; }
+    static void TryWalkEntries(uint near)
+    {
+        walkState = -1;
+        if (!WalkAddresses(near, new uint[GroundFast.Names.Length])) return;
+        byte[][] stub = new byte[2][];
+        int ours = 0;
+        for (int i = 0; i < 2; i++)
+        {
+            uint walk = near - GroundFast.WalkAt[i];
+            stub[i] = new byte[11];
+            walkFirst.CopyTo(stub[i], 0); stub[i][6] = 0xE9;
+            BitConverter.GetBytes(unchecked((int)(walk + 6 - GroundFast.WalkStub[i] - 11))).CopyTo(stub[i], 7);
+            byte[] now = Read(GroundFast.WalkStub[i], 11);
+            if (Same(Read(walk, 6), WalkJump(i)) && Same(now, stub[i])) { ours++; continue; }      // TN+ started again
+            if (!AllZero(now) || ReadUInt(GroundFast.WalkPtr[i]) != 0) return;
+        }
+        if (ours == 2) { walkState = 1; return; }
+        if (ours != 0) return;
+        for (int i = 0; i < 2; i++)
+        {
+            Write(GroundFast.WalkStub[i], stub[i]);
+            WriteInt(GroundFast.WalkPtr[i], (int)GroundFast.WalkStub[i]);
+            if (!Same(Read(GroundFast.WalkStub[i], 11), stub[i]) || ReadUInt(GroundFast.WalkPtr[i]) != GroundFast.WalkStub[i]) return;
+        }
+        for (int i = 0; i < 2; i++) Write(near - GroundFast.WalkAt[i], WalkJump(i));
+        walkState = 1;
+    }
+
+    // With reactive smoke the game itself turns the second walk's call for one cell to the clouds' routine, as soon as it draws a
+    // random number: often before the module goes in. In b, read at a: the game's own call again (ours looks at the real one each time)
+    static void WalkWithoutClouds(uint a, byte[] b)
+    {
+        for (int l = 0; l < SmokeCloud.SiteAt.Length; l++)
+            for (int i = 0; i < SmokeCloud.SiteAt[l].Length; i++)
+            {
+                uint at = SmokeCloud.SiteAt[l][i];
+                if (at < a || at + 5 > a + b.Length) continue;
+                byte[] cur = new byte[5]; Array.Copy(b, (int)(at - a), cur, 0, 5);
+                if (Same(cur, Hex(SmokeCloud.SiteNew[l][i]))) Hex(SmokeCloud.SiteOld[l][i]).CopyTo(b, (int)(at - a));
+            }
+    }
+
+    // What the walks need, read in the game's code: false if a piece of it is not the one we know, or if two pieces disagree.
+    static bool WalkAddresses(uint near, uint[] at)
+    {
+        var c = new Dictionary<string, uint>();
+        c["PER"] = near;
+        for (int i = 0; i < GroundFast.WalkCut.Length; i++)
+        {
+            int[] cut = GroundFast.WalkCut[i];
+            uint a = unchecked(c[GroundFast.WalkFrom[i]] + (uint)GroundFast.WalkOff[i]);
+            int n = 4 * (cut.Length - 1), at0 = 0, code = 0;
+            foreach (int k in cut) n += k;
+            if (!Inside(a, n)) return false;
+            byte[] b = Read(a, n), own = new byte[n - 4 * (cut.Length - 1)];
+            if (b == null) return false;
+            for (int k = 0; k < 2; k++)                             // our jmp: the bytes it took the place of
+                if (a == near - GroundFast.WalkAt[k] && b[0] == 0xFF && Same(Read(a, 6), WalkJump(k))) walkFirst.CopyTo(b, 0);
+            WalkWithoutClouds(a, b);
+            string[] names = GroundFast.WalkIn[i].Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            for (int k = 0; k < cut.Length; k++)
+            {
+                Array.Copy(b, at0, own, code, cut[k]); at0 += cut[k]; code += cut[k];
+                if (k == names.Length) break;
+                uint v = BitConverter.ToUInt32(b, at0), was;
+                if (Array.IndexOf(GroundFast.WalkRel, names[k]) >= 0) v = unchecked(v + a + (uint)at0 + 4);
+                if (c.TryGetValue(names[k], out was) && was != v) return false;
+                c[names[k]] = v; at0 += 4;
+            }
+            if (Sha256(own) != GroundFast.WalkSum[i]) return false;
+        }
+        foreach (string pair in GroundFast.WalkPairs)
+        {
+            string[] p = pair.Split(' ');
+            if (c[p[0]] != unchecked(c[p[1]] + (uint)int.Parse(p[2]))) return false;
+        }
+        c["ATONE"] = near - GroundFast.WalkAt[1] + GroundFast.CellCall;
+        foreach (string name in GroundFast.WalkNames) at[Array.IndexOf(GroundFast.Names, name)] = c[name];
+        return true;
+    }
+
+    // The module as it must be at P: every dword of it that holds an address moved by what separates this game from the one it
+    // was made for (Fix), its own tables by its place (Up), its calls to the game the other way (Down).
+    static byte[] GroundCode(uint P, uint[] at)
+    {
+        byte[] b = Hex(GroundFast.Code);
+        for (int n = 0; n < at.Length; n++) GroundMove(b, GroundFast.Fix[n], unchecked(at[n] - GroundFast.Made[n]));
+        GroundMove(b, GroundFast.Up, unchecked(P - GroundFast.MadeAt));
+        GroundMove(b, GroundFast.Down, unchecked(GroundFast.MadeAt - P));
+        return b;
+    }
+
+    static void GroundMove(byte[] b, int[] where, uint d)
+    {
+        foreach (int o in where) BitConverter.GetBytes(unchecked(BitConverter.ToUInt32(b, o) + d)).CopyTo(b, o);
+    }
+
+    // What the module needs, in the order of GroundFast.Names, from near, the game's routine of ring type 1. 1 = found, 0 = the
+    // library's pointers are still empty, -1 = not the code we know.
+    static int GroundAddresses(uint near, uint[] at)
+    {
+        Match m = SigAt(GroundFast.SigNear, near);
+        if (m == null) return -1;
+        Action<string, uint> put = delegate(string name, uint v) { at[Array.IndexOf(GroundFast.Names, name)] = v; };
+        for (int i = 0; i < GroundFast.Near.Length; i++)
+        {
+            uint v = Cap(m, i + 1);
+            string name = GroundFast.Near[i];
+            put(name, name == "SMALL" || name == "ANIM" ? unchecked(near + (uint)m.Groups[i + 1].Index + 4 + v) : v);     // the two calls
+        }
+        put("PER", near);
+        Match f = SigAt(GroundFast.SigFar, near + GroundFast.FarAt);
+        if (f == null || Cap(f, 1) != Cap(m, 1)) return -1;
+        put("FAR", near + GroundFast.FarAt);
+        // the library's routine for these pictures: [[table] + 2 * 8 + 0x1A0]
+        byte[] c = Read(near + 0xB4, 26);
+        if (c[0] != 0x8B || c[1] != 0x0D || !Same(new byte[] { c[20], c[21], c[22], c[23], c[24], c[25] }, new byte[] { 0xFF, 0x91, 0xA0, 1, 0, 0 })) return -1;
+        uint p = BitConverter.ToUInt32(c, 2);
+        if (!Inside(p, 4)) return -1;
+        put("TABLE", p);
+        p = ReadUInt(p);
+        if (p == 0) return 0;
+        if (!Inside(p, 0x1B4)) return -1;
+        uint draw = ReadUInt(p + 0x1B0);
+        if (draw == 0) return 0;
+        put("DRAW", draw);
+        m = SigAt(GroundFast.SigDrawer, draw);
+        if (m == null) return -1;
+        uint light = unchecked(draw + (uint)m.Groups[1].Index + 4 + Cap(m, 1));
+        c = Read(draw + (uint)GroundFast.Setup, 5);
+        if (c[0] != 0xE8) return -1;
+        uint setup = unchecked(draw + (uint)GroundFast.Setup + 5 + BitConverter.ToUInt32(c, 1));
+        if (SigAt(GroundFast.SigLight, light) == null || SigAt(GroundFast.SigSetup, setup) == null) return -1;
+        c = Read(light + 0x48, 6);
+        byte[] s = Read(setup + 0x6A, 6);
+        if (c[0] != 0x8B || c[1] != 0x15 || s[0] != 0x80 || s[1] != 0x3D) return -1;
+        uint shade = BitConverter.ToUInt32(c, 2);
+        if (!Inside(shade, 4)) return -1;
+        put("SHADE", shade); put("TINY", BitConverter.ToUInt32(s, 2));
+        p = ReadUInt(shade);
+        if (p == 0) return 0;
+        if (!Inside(p, 0x24)) return -1;
+        uint lit = ReadUInt(p + 0x20);
+        if (lit == 0) return 0;
+        if (!Inside(lit, 0x1000)) return -1;
+        put("LIT", lit);
+        uint line = OutlineAt(near);
+        if (line == 0) return -1;
+        put("LINE", line);
+        for (int i = 0; i < 4; i++) put(GroundFast.Back[i], near - GroundFast.BackAt[i]);
+        return 1;
+    }
+
+    // The game's test of a cell against the line of the near ground: called from four places of the routine just before near, and
+    // from nowhere else. Its address, 0 if this is not the code we know.
+    static uint OutlineAt(uint near)
+    {
+        uint line = 0;
+        for (int i = 0; i < 4; i++)
+        {
+            byte[] c = Read(near - GroundFast.BackAt[i] - 5, 5);
+            uint to = unchecked(near - GroundFast.BackAt[i] + BitConverter.ToUInt32(c, 1));
+            if (c[0] != 0xE8 || (i > 0 && to != line) || !Inside(to, 64)) return 0;
+            line = to;
+        }
+        byte[] all = Read(line, 64);
+        if (all[0] == 0xFF && all[1] == 0x25 && BitConverter.ToUInt32(all, 2) == GroundFast.Ptr)       // our jump: the bytes it took the place of
+            Read(GroundFast.Stub, 7).CopyTo(all, 0);
+        return SigIn(GroundFast.SigLine, all) == null ? 0 : line;
+    }
+
+    // a signature at one address (null: something else is there)
+    static Match SigAt(string sig, uint a)
+    {
+        int n = 0;
+        foreach (string tok in sig.Split(' ')) n += tok == "(....)" || tok == "...." ? 4 : tok.Length / 2;
+        if (!Inside(a, n)) return null;
+        return SigIn(sig, Read(a, n));
+    }
+
+    static Match SigIn(string sig, byte[] b)
+    {
+        Match m = Sig(sig).Match(Latin1(b));
+        return m.Success && m.Index == 0 ? m : null;
+    }
+
+    // RDTSC in DOSBox: cputype auto (the default) and the pentium types have it, 386 and 486 stop the game on it.
+    static bool DosboxHasTsc()
+    {
+        string t = "auto";
+        try
+        {
+            Match m = Regex.Match(File.ReadAllText(Path.Combine(Path.Combine(GameDir, "_DOSBOX"), "dosbox_terranova_windows.conf")), @"(?m)^\s*cputype\s*=\s*(\S+)");
+            if (m.Success) t = m.Groups[1].Value.ToLowerInvariant();
+        }
+        catch { }
+        return !(t.StartsWith("386") || t.StartsWith("486"));
+    }
+
     // Normal view: the same trouble in the two per-column routines the 3D library runs for each polygon edge: they
     // write their buffer's end, return value and a jump target into their own loops at every call. Rebuilt the same
     // way as the infrared ones (tools/view_fix.py), after the infrared block in XCode.
@@ -2732,7 +3414,7 @@ static partial class TNPlus
             Say("Normal view speed fix unavailable: unexpected game code", 300, 300);
             return;
         }
-        if (viewFixState != 1) return;
+        if (viewFixState != 1 || (OptHD && hdState != 1)) return;   // (the same)
         uint x = ReadUInt(HdPayload.XCode);
         if (x == 0) return;                                         // no HD buffer yet (or no HD)
         int L = viewLang;
@@ -2812,22 +3494,23 @@ static partial class TNPlus
     static void TryHdInject()
     {
         HdPayload.Use(ExeLanguage(GameDir) == "English", TrueWideActive(), OptHd720);   // the code and its addresses depend on the executable
-        int n = HdPayload.PatchAt.Length;
-        bool allNew = true, allOld = true;
-        for (int i = 0; i < n; i++)
+        int n = HdPayload.PatchSpeed, all = OptSpeedFix ? HdPayload.PatchAt.Length : n;   // the last ones are speed fixes: left out without them
+        bool allNew = true, allOld = true, speedOld = true;
+        for (int i = 0; i < all; i++)
         {
-            byte[] cur = Read(HdPayload.PatchAt[i], HdPayload.PatchOld[i].Length);
+            byte[] cur = Read(HdPayload.PatchAt[i], HdPayload.PatchNew[i].Length);
+            if (i >= n) { string was = HdPayload.PatchWas[i - n]; speedOld &= was == null ? Same(cur, HdPayload.PatchOld[i]) : cur != null && Sha256(cur) == was; continue; }
             allNew &= Same(cur, HdPayload.PatchNew[i]);
             allOld &= Same(cur, HdPayload.PatchOld[i]);
         }
         if (allNew && Same(Read(HdPayload.Code, HdPayload.CodeBytes.Length), HdPayload.CodeBytes))
         {
-            hdState = 1; Say(HdNow() + " already active in this game", 0); return;
+            hdState = 1; SetUnseen(); Say(HdNow() + " already active in this game", 0); return;
         }
         string why = null;
         uint pool = allOld ? ReadUInt(HdPayload.PoolVar) : 0;
         if (allOld && pool == 0) return;               // the game has not allocated its pool yet: wait
-        if (!allOld && ++hdEarly < 20) return;         // just loaded: DOS/4GW may still be relocating it, look again
+        if (!(allOld && speedOld) && ++hdEarly < 20) return;         // just loaded: DOS/4GW may still be relocating it, look again
         if (!allOld) why = "unsupported game version";
         else if (pool != HdPayload.PoolBase)
             why = "__FF.EXE not prepared (launch the game from this tool with an HD display)";
@@ -2841,15 +3524,35 @@ static partial class TNPlus
         if (why != null) { hdState = -1; Say(HdNow() + " unavailable: " + why, 300, 300); return; }
         Write(HdPayload.Data, HdPayload.DataInit);
         Write(HdPayload.Code, HdPayload.CodeBytes);
-        for (int i = 0; i < n; i++) Write(HdPayload.PatchAt[i], HdPayload.PatchNew[i]);
+        if (!speedOld) { all = n; Say("Far hills and sprites speed fix unavailable: unexpected game code", 0); }      // all of them or none, the HD without them
+        for (int i = 0; i < all; i++) Write(HdPayload.PatchAt[i], HdPayload.PatchNew[i]);
+        if (OptSpeedFix && OptHd720 && TrueWideActive()) TryStrips(ExeLanguage(GameDir) == "English" ? 1 : 0);
         WriteInt(HdPayload.Smoothing, 0);               // the HD smoothing: left in the payload, no longer offered
         WriteInt(HdPayload.HudFilter, 0);              // Scale2x HUD: left in the payload, no longer offered
         if (HdPayload.HudStretch != 0) WriteInt(HdPayload.HudStretch, OptWideHud ? 1 : 0);
         if (HdPayload.SpeedDone != 0 && !OptSpeedFix) WriteInt(HdPayload.SpeedDone, 1);
         speedSaid = false;
         SpeedWideReset();
+        noDrawState = 0; noDrawPending = false;
         hdState = 1;
+        SetUnseen();
         Say(HdNow() + " ready: missions in 320x400 will be in HD", 1000);
+    }
+
+    // The near ground's cells and corners, the same work in every view (1280x720, tools/strips_fast.py): written with the HD patches,
+    // before the first mission, over the game's own spans. The code there is known by its SHA-256 (as the prepared exe has it):
+    // anything else and none of it is written, the game's own goes on.
+    internal static int stripsState = 0;                     // 0 not looked at, 1 on, -1 unavailable
+    static void TryStrips(int lang)
+    {
+        stripsState = -1;
+        for (int i = 0; i < StripsFast.SeenSize.Length; i++)
+        {
+            byte[] cur = Read(StripsFast.SeenAt[lang][i], StripsFast.SeenSize[i]);
+            if (cur == null || Sha256(cur) != StripsFast.SeenSum[lang][i]) { Say("Ground cells speed fix unavailable: unexpected game code", 0); return; }
+        }
+        for (int i = 0; i < StripsFast.New[lang].Length; i++) Write(StripsFast.At[lang][i], Hex(StripsFast.New[lang][i]));      // the code first, then the jumps to it
+        stripsState = 1;
     }
 
     // ------------------------------------------------------------------ true 16:9: menus at their proportions
@@ -3088,6 +3791,23 @@ static partial class TNPlus
         return t;
     }
 
+    // The game puts the fog on the far ground (its columns) and none on the smooth ground, which ended at 12 cells, well
+    // before the fog. With SHARP / SHARPER it ends at 32 or 48: there the hills went from no fog to the 1st or 2nd
+    // level of it along one line, and a slope changed colour when that line moved. FAR's fog (TN+'s own) now starts
+    // 4 cells past the smooth ground's longest reach, a level every 5 cells until it is the usual one again.
+    static void FogPastSmooth(byte[] t, int reach)
+    {
+        if (reach <= 0) return;
+        for (int i = 0; i < t.Length; i++) t[i] = (byte)Math.Min(t[i], Math.Max(0, (i - reach + 1) / 5));
+    }
+
+    // the most cells the smooth ground can have with these settings, 0 = the game's own ring
+    static int SmoothReach()
+    {
+        if (OptDetail <= 0 || smoothState != 1) return 0;
+        return OptSmoothCells > 0 ? SmoothCells() : farTerrain ? SMOOTH_FAR[OptDetail] : SMOOTH_TO[OptDetail];
+    }
+
     // ------------------------------------------------------------------ game helpers
     static uint PlayerEntry()
     {
@@ -3155,8 +3875,7 @@ static partial class TNPlus
     {
         try
         {
-            Process p = Process.GetProcessById(gamePid);
-            if (p.HasExited) { Detach(); return false; }
+            // (asked at every turn: the memory of a closed DOSBox cannot be read any more, no need for Windows' list of programs)
             byte[] b = Read(aHazeText, HAZE_TEXT.Length);
             for (int i = 0; i < b.Length; i++) if (b[i] != HAZE_TEXT[i]) { Detach(); return false; }
             return true;
@@ -3542,6 +4261,9 @@ static partial class TNPlus
                     case "hd": oldHd = v != "0"; oldDisplay = true; break;
                     case "hit_fix": OptHitFix = v != "0"; break;
                     case "phys_fix": OptPhysFix = v != "0"; break;
+                    case "jets": OptJets = JetsMs(v); break;
+                    case "armour_back": OptArmourBack = v != "0"; break;
+                    case "pause_fix": OptPauseFix = v != "0"; break;
                     case "thick_smoke": OptThickSmoke = v != "0"; break;
                     case "sky_pictures": OptSkyPictures = v != "0"; break;
                     case "smooth_cells": int.TryParse(v, out OptSmoothCells); break;
@@ -3549,8 +4271,11 @@ static partial class TNPlus
                     case "hd_720": if (v == "1" && OptWideTrue) OptHd720 = true; break;   // first test builds
                     case "fps_counter": OptFpsCounter = v != "0"; break;
                     case "speed_fixes": OptSpeedFix = v != "0"; break;
+                    case "unseen": OptUnseen = v == "1" ? 1 : v == "2" ? 2 : 0; break;
                     case "update_check": OptUpdateCheck = v != "0"; break;
                     case "small_views": OptSmallViews = v != "0"; break;
+                    case "tear_free": OptTearFree = v != "0"; break;
+                    case "steady_ground": OptSteadyGround = v != "0"; break;
                     case "wide_attach": OptWideAttach = v != "0"; break;
                     case "inplace_attach": OptInPlaceAttach = v != "0"; break;
                     case "wide_hud": OptWideHud = v != "0"; break;
@@ -3622,7 +4347,10 @@ static partial class TNPlus
                 "; true 16:9: 0 = menus, briefings and their videos at their own proportions (black on the sides), 1 = stretched to the full width\r\nwide_menus = " + (OptWideMenus ? 1 : 0) + "\r\n" +
                 "; HD 1280x720: 1 = small frame counter top right\r\nfps_counter = " + (OptFpsCounter ? 1 : 0) + "\r\n" +
                 "; HD: 1 = speed fixes in the game's 3D code (same picture, fewer slow spots for DOSBox; the most in 1280x720)\r\nspeed_fixes = " + (OptSpeedFix ? 1 : 0) + "\r\n" +
+                (OptUnseen == 0 ? "" : "; for Terra Nova Uplink, which hides the game's own window: 1 = the game may leave that window as it is while nobody looks at it, 2 = it may also leave its 3D view unpainted (only with jets below, hit_fix and phys_fix: it then makes more turns a second)\r\nunseen = " + OptUnseen + "\r\n") +
                 "; HD 1280x720: 1 = the two cockpit cameras (MFD views) drawn in HD too\r\nsmall_views = " + (OptSmallViews ? 1 : 0) + "\r\n" +
+                "; HD 1280x720: 1 = no tearing (each picture shown whole, the way the game flips its own pages)\r\ntear_free = " + (OptTearFree ? 1 : 0) + "\r\n" +
+                "; HD 1280x720: 1 = ground textures in true perspective at every distance (they no longer jump close around you as you walk; in infrared only close by), 0 = the game's way\r\nsteady_ground = " + (OptSteadyGround ? 1 : 0) + "\r\n" +
                 "; 1 = the launcher checks GitHub for a newer release at start-up (it only asks for the latest version number)\r\nupdate_check = " + (OptUpdateCheck ? 1 : 0) + "\r\n" +
                 "; 1 = swap the Sound Blaster stereo in DOSBox (the game's SB16 driver reverses left and right)\r\nstereo_fix = " + (OptStereoFix ? 1 : 0) + "\r\n" +
                 "; SHARP (DOSBox in OpenGL with its sharp shader: every pixel the same size, less shimmer) or GAME'S OWN\r\n" +
@@ -3634,7 +4362,10 @@ static partial class TNPlus
                 "; AWE32: DOSBox's reverb on the music: auto, on, off, or 4 values: room (0-1) damping (0-1) width (0-100) level (0-1)\r\nawe32_reverb = " + AweReverb() + "\r\n" +
                 "; 1 = projectiles hit at any frame rate (the game misses moving targets above ~30 fps: multipulsar, drones)\r\nhit_fix = " + (OptHitFix ? 1 : 0) + "\r\n" +
                 "; 1 = physics (walking, jumps, falls), the soldiers' idle gestures and the descrambler text at the same speed whatever the frame rate\r\nphys_fix = " + (OptPhysFix ? 1 : 0) + "\r\n" +
-                "; 1 = smoke grenades make a thicker cloud that lasts about twice as long\r\nthick_smoke = " + (OptThickSmoke ? 1 : 0) + "\r\n" +
+                (OptJets == 0 ? "" : "; the jump jets by the clock instead of by the frames, the same height at any frame rate, and with them what they burn and the armour that comes back: milliseconds between two kicks (" + JETS_1996 + " = a calm PC of 1996, 0 = the game's way)\r\njets = " + OptJets + "\r\n") +
+                (OptArmourBack == ARMOUR_BACK ? "" : "; the armour that comes back to every suit and tank: 1 = as fast as on a PC of 1996 whatever the frame rate, 0 = the game's way, none above 55 frames a second (jets above: always 1)\r\narmour_back = " + (OptArmourBack ? 1 : 0) + "\r\n") +
+                "; 1 = the game stays paused when you answer No to one of its questions (its clock ran on, and the units made up for it at once)\r\npause_fix = " + (OptPauseFix ? 1 : 0) + "\r\n" +
+                "; 1 = smoke grenades make a wide, thick cloud that hides whoever is behind or inside it; shots go through and open holes in it for a moment\r\nthick_smoke = " + (OptThickSmoke ? 1 : 0) + "\r\n" +
                 "; 1 = the Earth and the moon in the sky at the size and shape they have in the game's own 320x400 display (HD drew them small and narrow)\r\nsky_pictures = " + (OptSkyPictures ? 1 : 0) + "\r\n" +
                 "; GAME, 90, 100 or 110: horizontal field of view of the 3D view in degrees (the game: 84.5)\r\nfield_of_view = " + FOV_NAMES[OptFov] + "\r\n" +
                 "; GAME, FAR or MAX: how far bushes, trees, units and buildings are drawn\r\nobject_distance = " + OBJDIST_NAMES[OptObjDist] + "\r\n" +

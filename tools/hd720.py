@@ -41,6 +41,7 @@ if not EXPORT:
     g = tnre.Guest()
     POOL_BASE = g.dword(M(0x43e360))
 ZONE, PLACE = 0x465024, 0x6000
+XCODE_SIZE = 28736                               # tampon XCODE : 6 pages pleines (IR, affine + cameras, presentation, ses donnees, le sol : tools/ground_fast.py) et un mot
 CODE = (ZONE + 0xff) & ~0xff                      # 0x465100 : code (6 Ko)
 DATA = CODE + 0x1800                              # 0x466900 : variables et petites tables (6 Ko)
 GP = DATA + 0x1800                                # 0x468100 : correctifs de vitesse poses par le jeu (speed_fix.py)
@@ -51,7 +52,7 @@ V = {k: DATA + 4 * i for i, k in enumerate(
     'S_CANVAS S_W0 S_H0 S_CX W_CUR ROWK CXK CXSUM DLT S_V1_8 S_V2_8 S_V1_10 S_V2_10 '
     'FX0 FY0 FW FH FWW ROWN HX0 HX1 HROW PREVB SHADB FORCE SIG TRIED SIDE FSIDE SIDEOK HSTR HUDW HCROW XCODE '
     'H3 S_CLIPY S_V1_C S_V2_C S_V1_14 S_V2_14 S_V1_50 S_V2_50 CYTB CYK CYSUM VY0 VB0 ROWT NEWA NEWB TMP '
-    'RA RB ERS ERO HRW FPSV FPSCOL FD GPDONE GPOK GPBAD ROWB SVPTR SVB0 SVB1 SVB2 SVCUR SVFAIL SVON S_PICK S_PICKF'.split())}
+    'RA RB ERS ERO HRW FPSV FPSCOL FD GPDONE GPOK GPBAD ROWB SVPTR SVB0 SVB1 SVB2 SVCUR SVFAIL SVON S_PICK S_PICKF PGPTR'.split())}
 ROWTAB = DATA + 0x200                             # tableaux par ligne : sites a repointer, puis copies (ROW_SITES)
 assert max(V.values()) < ROWTAB
 CXTAB = DATA + 0x500                              # 256 x 4
@@ -63,7 +64,9 @@ NV = DATA + 0x1140                                # variables du chemin rapide (
 BL = DATA + 0x1240                                # bascules HUD/3D d'une ligne du jeu (x), 322 dwords max
 assert BL + 4 * 322 <= DATA + 0x1800
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import hills_fast
 import speed_fix
+import sprite_fast
 NVN = {k: NV + 4 * i for i, k in enumerate('Y BLP G8 G4 HX1 RA RB HROW HCROW BEND BLAST DST HRW R SP LASTB LAST3D ANY3D S'.split())}
 assert NV + 4 * len(NVN) <= FONT and FONT + 20 <= BL and BL % 8 == 0   # em_pend teste le bit 2 de BL
 assert NV + 4 * len(NVN) <= min(speed_fix.VS_VARS.values()) and max(speed_fix.VS_VARS.values()) + 4 <= FONT   # ombrage des colonnes
@@ -855,7 +858,7 @@ fl_m19:
     mov eax, {OW * 400:#x}
     call dword ptr [0x35f54c]
     mov dword ptr [{v('SHADB')}], eax
-    mov eax, 12288
+    mov eax, {XCODE_SIZE}
     call dword ptr [0x35f54c]
     mov dword ptr [{v('XCODE')}], eax
     mov eax, {320 * 400 * 2:#x}
@@ -1865,7 +1868,7 @@ rainx_ret:
 # stretched, 3 centred) and 1.5 x taller, its view fields and 1/x, 1/y tables follow (the tables' checksum too), the
 # library's pixel ratio x KX/3; after the render the canvas gets one sample per KX columns back (the game composes its
 # screen as before) and the flush puts the HD pixels wherever the game's pixel is still that sample, while the camera's
-# rectangle still holds the camera (at most 1/4 of other pixels: HUD text over it; a 2D page, static or another
+# rectangle still holds the camera (at most half of other pixels: HUD text over it, a third in the drone's view; a 2D page, static or another
 # picture means nothing is drawn). Rear and side views: the game mirrors the canvas after the render (widget flag
 # canvas-2 bit 0x40, columns c < S and c >= W-S swapped, S = 2 x (W >> 2)): the HD rows get the same mirror and the
 # samples come from the other end of each group, so the screen and the HD buffer agree. A degraded render ([view+0x2c]
@@ -2440,6 +2443,11 @@ sv_flush:
     mov edi, dword ptr [{v('SVB2')}]
     call sv_fl1
 sf_ret:
+    mov eax, dword ptr [{v('PGPTR')}]
+    test eax, eax
+    jz sf_ret2
+    jmp eax
+sf_ret2:
     ret
 
 sv_fl1:
@@ -2476,7 +2484,7 @@ sfc_ok:
 sfc_done:
     mov eax, dword ptr [edi+{b('W')}]
     imul eax, dword ptr [edi+{b('H')}]
-    shr eax, 2
+    shr eax, 1
     cmp ebp, eax
     ja sf1_x
     sub esp, 32
@@ -2553,6 +2561,520 @@ sf1_end:
 sf1_x:
     ret
 """
+
+# ---------------------------------------------------------------- HD 720 : presentation sans dechirure (pages)
+# Le flush compose l'image 1280x600 directement dans l'ecran VESA visible : DOSBox lit l'ecran ligne par ligne
+# (vga_render_per_scanline), une copie en cours donne une image faite de deux images du jeu (dechirure, le sol proche
+# qui saute quand on marche la tete baissee). Ce module (place par TN+ dans XCODE, page pleine + PG_OFF, ses donnees
+# dans la page suivante) : la composition va dans un tampon hors ecran de la memoire video (BACK, apres 3 pages de
+# 1280x600), puis a la fin de chaque flush les lignes changees sont copiees dans une page que DOSBox ne lit pas et
+# l'adresse de depart de l'ecran passe a cette page (VESA 4F07 par DPMI 0x300 : ecrit d'un coup, pris par DOSBox au
+# debut du retour vertical). Jamais d'attente : la page cible n'est ni celle qui peut etre a l'ecran ni la derniere
+# demandee ; s'il n'y en a pas (deux images dans le meme balayage, pres du retour), l'image n'est pas montree.
+# Heure : RDTSC (temps emule de DOSBox), periode et phase du retour vertical mesurees sur le port 3DA a la remise a
+# zero (premier flush, ou ecran remis par check_mode), recalees quand un flush tombe dans le retour.
+# Appele par la fin de sv_flush (pointeur PGPTR), avant fps_draw : le compteur va dans BACK, copie a l'image suivante.
+# Hors du flush le pointeur LFB reste BACK ; check_mode le remet a l'ecran quand le jeu refait son ecran (mode) : la
+# composition de ce flush-la va dans la page 0 et le module repart de la (page 0 recopiee dans BACK).
+PG_OFF = 0x2000                                   # depuis la page pleine de XCODE ; donnees a PG_OFF + 0x1000
+PG_PAGE = OW * OH                                 # 768000 octets par page
+PGD = dict(ST=0, VRAM=4, BACK=8, PER=12, WID=16, ALO=20, AHI=24, NREF=28, TLO=32, THI=36, EPS=40, PRES=44, SKIP=48,
+           RESET=52, REF=56, TGT=60, POSS=64, FAIL=68, PHASE=72, RC=76, TBL=80, TBH=84, CAL=88, TAL=92, TAH=96, HIST=128, AGES=208, RM=256,
+           DIRTY=512)
+d = lambda k: '%d' % (4096 + PGD[k])
+PG_ASM = f"""
+pg_post:
+    call pg_b
+pg_b:
+    pop ebp
+    sub ebp, 5
+    cmp dword ptr [ebp+{d('ST')}], 2
+    je pg_ret
+    mov eax, dword ptr [{v('LFB')}]
+    test eax, eax
+    jz pg_ret
+    cmp dword ptr [ebp+{d('ST')}], 1
+    jne pg_reset
+    cmp eax, dword ptr [ebp+{d('BACK')}]
+    jne pg_reset
+    call pg_mark
+    call pg_time
+    jc pg_fail
+    call pg_poss
+    mov ecx, dword ptr [ebp+{d('HIST')}]
+    mov edx, 1
+    shl edx, cl
+    or eax, edx
+    mov dword ptr [ebp+{d('POSS')}], eax
+    xor ecx, ecx
+pg_t:
+    bt eax, ecx
+    jnc pg_have
+    inc ecx
+    cmp ecx, 3
+    jb pg_t
+    inc dword ptr [ebp+{d('SKIP')}]
+pg_ret:
+    ret
+pg_have:
+    mov dword ptr [ebp+{d('TGT')}], ecx
+    call pg_copy
+    mov ecx, dword ptr [ebp+{d('TGT')}]
+    call pg_flip
+    jc pg_fail
+    lea esi, [ebp+{d('HIST') + '+40'}]
+    lea edi, [ebp+{d('HIST') + '+60'}]
+    mov ecx, 5
+    rep movsd dword ptr es:[edi], dword ptr [esi]
+    lea esi, [ebp+{d('HIST') + '+20'}]
+    lea edi, [ebp+{d('HIST') + '+40'}]
+    mov ecx, 5
+    rep movsd dword ptr es:[edi], dword ptr [esi]
+    lea esi, [ebp+{d('HIST')}]
+    lea edi, [ebp+{d('HIST') + '+20'}]
+    mov ecx, 5
+    rep movsd dword ptr es:[edi], dword ptr [esi]
+    mov ecx, dword ptr [ebp+{d('TGT')}]
+    mov dword ptr [ebp+{d('HIST')}], ecx
+    mov eax, dword ptr [ebp+{d('TBL')}]
+    mov dword ptr [ebp+{d('HIST') + '+4'}], eax
+    mov eax, dword ptr [ebp+{d('TBH')}]
+    mov dword ptr [ebp+{d('HIST') + '+8'}], eax
+    mov eax, dword ptr [ebp+{d('TAL')}]
+    mov dword ptr [ebp+{d('HIST') + '+12'}], eax
+    mov eax, dword ptr [ebp+{d('TAH')}]
+    mov dword ptr [ebp+{d('HIST') + '+16'}], eax
+    inc dword ptr [ebp+{d('PRES')}]
+    ret
+pg_fail:
+    inc dword ptr [ebp+{d('FAIL')}]
+    mov esi, dword ptr [ebp+{d('BACK')}]
+    mov edi, dword ptr [ebp+{d('VRAM')}]
+    mov dword ptr [{v('LFB')}], edi
+    mov ecx, {PG_PAGE // 4}
+    rep movsd dword ptr es:[edi], dword ptr [esi]
+    mov dword ptr [ebp+{d('ST')}], 2
+    xor ecx, ecx
+    call pg_flip
+    ret
+
+pg_reset:
+    inc dword ptr [ebp+{d('RESET')}]
+    mov dword ptr [ebp+{d('ST')}], 2
+    mov dword ptr [ebp+{d('VRAM')}], eax
+    lea esi, [eax+{3 * PG_PAGE}]
+    mov dword ptr [ebp+{d('BACK')}], esi
+    mov ebx, dword ptr [esi+{PG_PAGE - 4}]
+    mov dword ptr [esi+{PG_PAGE - 4}], 1521857340
+    cmp dword ptr [esi+{PG_PAGE - 4}], 1521857340
+    mov dword ptr [esi+{PG_PAGE - 4}], ebx
+    jne pg_ret
+    call pg_calib
+    jc pg_ret
+    mov esi, dword ptr [ebp+{d('VRAM')}]
+    mov edi, dword ptr [ebp+{d('BACK')}]
+    mov ecx, {PG_PAGE // 4}
+    rep movsd dword ptr es:[edi], dword ptr [esi]
+    lea edi, [ebp+{d('DIRTY')}]
+    mov ecx, {OH // 4}
+    mov eax, 101058054
+    rep stosd dword ptr es:[edi], eax
+    lea edi, [ebp+{d('HIST')}]
+    xor eax, eax
+    mov ecx, 20
+    rep stosd dword ptr es:[edi], eax
+    mov dword ptr [ebp+{d('HIST') + '+20'}], -1
+    mov dword ptr [ebp+{d('HIST') + '+40'}], -1
+    mov dword ptr [ebp+{d('HIST') + '+60'}], -1
+    mov dword ptr [ebp+{d('NREF')}], eax
+    mov eax, dword ptr [ebp+{d('BACK')}]
+    mov dword ptr [{v('LFB')}], eax
+    mov dword ptr [ebp+{d('ST')}], 1
+    ret
+
+pg_w0:
+    mov edx, 986
+    mov ecx, 4000000
+pw0:
+    in al, dx
+    test al, 8
+    jz pw_ok
+    dec ecx
+    jnz pw0
+    stc
+    ret
+pw_ok:
+    clc
+    ret
+pg_w1:
+    mov edx, 986
+    mov ecx, 4000000
+pw1:
+    in al, dx
+    test al, 8
+    jnz pw_ok
+    dec ecx
+    jnz pw1
+    stc
+    ret
+
+pg_calib:
+    call pg_w0
+    jc pc_x
+    call pg_w1
+    jc pc_x
+    rdtsc
+    mov dword ptr [ebp+{d('ALO')}], eax
+    mov dword ptr [ebp+{d('AHI')}], edx
+    call pg_w0
+    jc pc_x
+    rdtsc
+    sub eax, dword ptr [ebp+{d('ALO')}]
+    mov dword ptr [ebp+{d('WID')}], eax
+    mov ebx, 4
+pc_l:
+    call pg_w1
+    jc pc_x
+    rdtsc
+    mov esi, eax
+    mov edi, edx
+    dec ebx
+    jz pc_end
+    call pg_w0
+    jc pc_x
+    jmp pc_l
+pc_end:
+    mov eax, esi
+    mov edx, edi
+    sub eax, dword ptr [ebp+{d('ALO')}]
+    sbb edx, dword ptr [ebp+{d('AHI')}]
+    jnz pc_bad
+    shr eax, 2
+    jz pc_bad
+    mov dword ptr [ebp+{d('PER')}], eax
+    mov dword ptr [ebp+{d('ALO')}], esi
+    mov dword ptr [ebp+{d('AHI')}], edi
+    mov ecx, dword ptr [ebp+{d('WID')}]
+    test ecx, ecx
+    jz pc_bad
+    add ecx, ecx
+    cmp ecx, eax
+    jae pc_bad
+    shr eax, 4
+    mov dword ptr [ebp+{d('EPS')}], eax
+    clc
+    ret
+pc_bad:
+    stc
+pc_x:
+    ret
+
+pg_mark:
+    lea edi, [ebp+{d('DIRTY') + '+2'}]
+    mov ecx, 15
+    mov al, 7
+    rep stosb byte ptr es:[edi], al
+    xor ecx, ecx
+pm_y:
+    xor eax, eax
+    cmp dword ptr [{v('FORCE')}], eax
+    jne pm_d
+    cmp byte ptr [ecx+{DIRTYP:#x}], al
+    jne pm_d
+    cmp dword ptr [{v('VALID')}], eax
+    je pm_sv
+    mov edx, ecx
+    sub edx, dword ptr [{v('FY0')}]
+    cmp edx, dword ptr [{v('FH')}]
+    jb pm_d
+pm_sv:
+    mov esi, {V['SVB0']:#x}
+    mov ebx, 3
+pm_s:
+    mov edx, dword ptr [esi]
+    test edx, edx
+    jz pm_sn
+    cmp dword ptr [edx+{b('VALID')}], 0
+    je pm_sn
+    mov edi, ecx
+    sub edi, dword ptr [edx+{b('Y0')}]
+    cmp edi, dword ptr [edx+{b('H')}]
+    jb pm_d
+pm_sn:
+    add esi, 4
+    dec ebx
+    jnz pm_s
+    jmp pm_n
+pm_d:
+    lea eax, [ecx+ecx*2]
+    lea edx, [eax+3]
+    shr eax, 1
+    shr edx, 1
+pm_r:
+    mov byte ptr [ebp+eax+{d('DIRTY')}], 7
+    inc eax
+    cmp eax, edx
+    jb pm_r
+pm_n:
+    inc ecx
+    cmp ecx, 400
+    jb pm_y
+    ret
+
+pg_time:
+    clc
+    mov edx, 986
+    in al, dx
+    test al, 8
+    jz pt_t
+    call pg_w0
+    jc pt_t
+    rdtsc
+    sub eax, dword ptr [ebp+{d('WID')}]
+    sbb edx, 0
+    mov esi, eax
+    mov edi, edx
+    sub eax, dword ptr [ebp+{d('ALO')}]
+    sbb edx, dword ptr [ebp+{d('AHI')}]
+    jns pt_pos
+    neg eax
+    adc edx, 0
+    neg edx
+pt_pos:
+    cmp edx, dword ptr [ebp+{d('PER')}]
+    jae pt_back
+    div dword ptr [ebp+{d('PER')}]
+    mov eax, dword ptr [ebp+{d('PER')}]
+    sub eax, edx
+    cmp eax, edx
+    jae pt_min
+    mov edx, eax
+pt_min:
+    mov eax, dword ptr [ebp+{d('EPS')}]
+    shr eax, 1
+    cmp edx, eax
+    ja pt_back
+    mov dword ptr [ebp+{d('ALO')}], esi
+    mov dword ptr [ebp+{d('AHI')}], edi
+    mov dword ptr [ebp+{d('NREF')}], 0
+    inc dword ptr [ebp+{d('REF')}]
+pt_t:
+    rdtsc
+    mov dword ptr [ebp+{d('TLO')}], eax
+    mov dword ptr [ebp+{d('THI')}], edx
+    sub eax, dword ptr [ebp+{d('ALO')}]
+    sbb edx, dword ptr [ebp+{d('AHI')}]
+    jb pt_back
+    cmp edx, dword ptr [ebp+{d('PER')}]
+    jae pt_back
+    div dword ptr [ebp+{d('PER')}]
+    mov dword ptr [ebp+{d('PHASE')}], edx
+    add dword ptr [ebp+{d('NREF')}], eax
+    mov eax, dword ptr [ebp+{d('TLO')}]
+    mov edx, dword ptr [ebp+{d('THI')}]
+    sub eax, dword ptr [ebp+{d('PHASE')}]
+    sbb edx, 0
+    mov dword ptr [ebp+{d('ALO')}], eax
+    mov dword ptr [ebp+{d('AHI')}], edx
+    cmp dword ptr [ebp+{d('NREF')}], 240
+    jb pt_ret
+    mov eax, dword ptr [ebp+{d('PER')}]
+    sub eax, dword ptr [ebp+{d('PHASE')}]
+    mov ecx, dword ptr [ebp+{d('PER')}]
+    shr ecx, 3
+    cmp eax, ecx
+    ja pt_ret
+    call pg_w1
+    jc pt_ret
+    rdtsc
+    mov dword ptr [ebp+{d('ALO')}], eax
+    mov dword ptr [ebp+{d('AHI')}], edx
+    mov dword ptr [ebp+{d('TLO')}], eax
+    mov dword ptr [ebp+{d('THI')}], edx
+    xor eax, eax
+    mov dword ptr [ebp+{d('PHASE')}], eax
+    mov dword ptr [ebp+{d('NREF')}], eax
+    inc dword ptr [ebp+{d('REF')}]
+pt_ret:
+    clc
+    ret
+pt_back:
+    inc dword ptr [ebp+{d('CAL')}]
+    call pg_calib
+    jnc pt_t
+    ret
+
+pg_sat:
+    test edx, edx
+    jnz ps_max
+    test eax, eax
+    jns ps_ok
+ps_max:
+    mov eax, 2147483647
+ps_ok:
+    ret
+
+pg_poss:
+    xor esi, esi
+    lea edi, [ebp+{d('AGES')}]
+pa_l:
+    mov eax, dword ptr [ebp+{d('TLO')}]
+    mov edx, dword ptr [ebp+{d('THI')}]
+    sub eax, dword ptr [ebp+esi+{d('HIST') + '+4'}]
+    sbb edx, dword ptr [ebp+esi+{d('HIST') + '+8'}]
+    call pg_sat
+    mov dword ptr [edi], eax
+    mov eax, dword ptr [ebp+{d('TLO')}]
+    mov edx, dword ptr [ebp+{d('THI')}]
+    sub eax, dword ptr [ebp+esi+{d('HIST') + '+12'}]
+    sbb edx, dword ptr [ebp+esi+{d('HIST') + '+16'}]
+    call pg_sat
+    mov dword ptr [edi+4], eax
+    add edi, 8
+    add esi, 20
+    cmp esi, 80
+    jb pa_l
+    mov dword ptr [ebp+{d('POSS')}], 0
+    mov ebx, dword ptr [ebp+{d('PHASE')}]
+    cmp ebx, dword ptr [ebp+{d('EPS')}]
+    jl pp_small
+    mov eax, ebx
+    call pg_one
+    mov eax, dword ptr [ebp+{d('PER')}]
+    sub eax, dword ptr [ebp+{d('EPS')}]
+    cmp ebx, eax
+    jle pp_end
+    mov eax, ebx
+    sub eax, dword ptr [ebp+{d('PER')}]
+    call pg_one
+    jmp pp_end
+pp_small:
+    mov eax, ebx
+    add eax, dword ptr [ebp+{d('PER')}]
+    call pg_one
+    mov eax, ebx
+    call pg_one
+pp_end:
+    mov eax, dword ptr [ebp+{d('POSS')}]
+    ret
+
+pg_one:
+    push ebx
+    mov ecx, dword ptr [ebp+{d('EPS')}]
+    lea ebx, [eax+ecx]
+    sub eax, ecx
+    xor esi, esi
+    xor edi, edi
+po_l:
+    mov ecx, dword ptr [ebp+esi+{d('HIST')}]
+    cmp ecx, -1
+    je po_all
+    cmp dword ptr [ebp+edi+{d('AGES')}], eax
+    jl po_n
+    mov edx, 1
+    shl edx, cl
+    or dword ptr [ebp+{d('POSS')}], edx
+    cmp dword ptr [ebp+edi+{d('AGES') + '+4'}], ebx
+    jg po_x
+po_n:
+    add esi, 20
+    add edi, 8
+    cmp esi, 80
+    jb po_l
+po_all:
+    or dword ptr [ebp+{d('POSS')}], 7
+po_x:
+    pop ebx
+    ret
+
+pg_copy:
+    mov ecx, dword ptr [ebp+{d('TGT')}]
+    mov bl, 1
+    shl bl, cl
+    mov bh, bl
+    not bh
+    imul eax, ecx, {PG_PAGE}
+    add eax, dword ptr [ebp+{d('VRAM')}]
+    sub eax, dword ptr [ebp+{d('BACK')}]
+    mov dword ptr [ebp+{d('RC')}], eax
+    xor ecx, ecx
+pk_r:
+    test byte ptr [ebp+ecx+{d('DIRTY')}], bl
+    jz pk_n
+    mov edx, ecx
+pk_run:
+    and byte ptr [ebp+edx+{d('DIRTY')}], bh
+    inc edx
+    cmp edx, {OH}
+    jae pk_cp
+    test byte ptr [ebp+edx+{d('DIRTY')}], bl
+    jnz pk_run
+pk_cp:
+    imul esi, ecx, {OW}
+    add esi, dword ptr [ebp+{d('BACK')}]
+    mov edi, esi
+    add edi, dword ptr [ebp+{d('RC')}]
+    mov eax, edx
+    sub eax, ecx
+    imul ecx, eax, {OW // 4}
+    rep movsd dword ptr es:[edi], dword ptr [esi]
+    mov ecx, edx
+    jmp pk_c
+pk_n:
+    inc ecx
+pk_c:
+    cmp ecx, {OH}
+    jb pk_r
+    ret
+
+pg_flip:
+    push ecx
+    rdtsc
+    mov dword ptr [ebp+{d('TBL')}], eax
+    mov dword ptr [ebp+{d('TBH')}], edx
+    lea edi, [ebp+{d('RM')}]
+    xor eax, eax
+    mov ecx, 13
+    rep stosd dword ptr es:[edi], eax
+    pop ecx
+    imul ecx, ecx, {OH}
+    mov dword ptr [ebp+{d('RM') + '+20'}], ecx
+    mov dword ptr [ebp+{d('RM') + '+28'}], 20231
+    lea edi, [ebp+{d('RM')}]
+    mov eax, 768
+    mov ebx, 16
+    xor ecx, ecx
+    push ebp
+    int 0x31
+    pop ebp
+    jc pf_x
+    rdtsc
+    mov dword ptr [ebp+{d('TAL')}], eax
+    mov dword ptr [ebp+{d('TAH')}], edx
+    movzx eax, word ptr [ebp+{d('RM') + '+28'}]
+    mov dword ptr [ebp+{d('RC')}], eax
+    cmp eax, 79
+    je pf_ok
+    stc
+pf_x:
+    ret
+pf_ok:
+    clc
+    ret
+"""
+PG_ASM = re.sub(r'0x[0-9a-fA-F]{5,6}', lambda m: '0x%x' % (M(int(m.group(), 16)) if int(m.group(), 16) in MAP and EN else int(m.group(), 16)), PG_ASM)
+
+
+def pg_assemble():
+    ks = Ks(KS_ARCH_X86, KS_MODE_32)
+    a = bytes(ks.asm(PG_ASM, 0x100000)[0])
+    assert a == bytes(ks.asm(PG_ASM, 0x200000)[0]), 'PG code not position independent'
+    assert PG_ASM.lstrip().startswith('pg_post:')
+    assert len(a) <= 0x1000 and 4096 + PGD['DIRTY'] + OH <= 0x2000, len(a)
+    return a
+
+
+PG_CODE = pg_assemble()
 
 # auto-patch des tableaux par colonne (ecritures du jeu, une fois)
 sp = []
@@ -2640,6 +3162,10 @@ PATCHES = [
     (M(0x29e746), bytes.fromhex('807d2c007405e83bea0000'), call_rel(M(0x29e746), LBL['pre']) + b'\x90' * 6),
     (M(0x29e80c), bytes.fromhex('807d2c007405e8b5e90000'), call_rel(M(0x29e80c), LBL['post']) + b'\x90' * 6),
 ]
+# the walk over the far hills, on the game's own routines (hills_fast.py), and the loops of trees and sprites
+# (sprite_fast.py): last, only with speed_fixes = 1
+HILLS = hills_fast.patches(not EN) + sprite_fast.patches(not EN)
+HILLS3 = [p[:3] for p in HILLS]
 ECRAN = [
     (M(0x262f64), bytes.fromhex('b802000000'), bytes.fromhex('b813000000')),
     (M(0x35cdae), struct.pack('<h', 2), struct.pack('<h', 19)),
@@ -2670,22 +3196,26 @@ def export(path, cls):
            '    public const uint XCode = 0x%x;' % V['XCODE'],
            '    public const uint SvPtr = 0x%x, SvOff = 0x%x, SvOn = 0x%x;   // HD 720 module: code at the XCODE page + SvOff, then its address in SvPtr; SvOn = cockpit cameras in HD' % (V['SVPTR'], SV_XOFF, V['SVON']),
            '    public static readonly byte[] SvCode = %s;' % arr(SV_CODE),
+           '    public const uint PgPtr = 0x%x, PgOff = 0x%x, XCodeSize = %d;   // HD 720 presentation in pages (no tearing): code at the XCODE page + PgOff, its data in the next page, then its address in PgPtr' % (V['PGPTR'], PG_OFF, XCODE_SIZE),
+           '    public static readonly byte[] PgCode = %s;' % arr(PG_CODE),
            '    public const uint SpeedDone = 0x%x, SpeedOn = 0x%x, SpeedBad = 0x%x;   // speed fixes written by the game: done, bit per group' % (
                V['GPDONE'], V['GPOK'], V['GPBAD']),
            '    public static readonly string[] SpeedNames = { %s };' % ', '.join('"%s"' % n for n, r in GP_GROUPS),
            '    public const uint SpeedOptional = 0x%x;   // groups left alone quietly when their code already ran' % speed_fix.optional_mask(GP_GROUPS),
            '    public static readonly byte[] CodeBytes = %s;' % arr(code),
            '    public static readonly byte[] DataInit = %s;' % arr(bytes(DATA_INIT)),
-           '    public static readonly uint[] PatchAt = { %s };' % ', '.join('0x%x' % a for a, o, n in PATCHES + ECRAN),
+           '    public static readonly uint[] PatchAt = { %s };' % ', '.join('0x%x' % a for a, o, n in PATCHES + ECRAN + HILLS3),
+           '    public const int PatchSpeed = %d;   // from this one on: the far hills and the sprites (tools/hills_fast.py, sprite_fast.py), speed fixes' % len(PATCHES + ECRAN),
+           '    public static readonly string[] PatchWas = { %s };   // from PatchSpeed on: the SHA-256 of the bytes there before, null = PatchOld has them' % ', '.join('"%s"' % p[3] if p[3] else 'null' for p in HILLS),
            '    public static readonly byte[][] PatchOld = {']
-    for a, o, n in PATCHES + ECRAN: out.append('        new byte[] { %s },' % ', '.join('0x%02x' % x for x in o))
+    for a, o, n in PATCHES + ECRAN + HILLS3: out.append('        new byte[] { %s },' % ', '.join('0x%02x' % x for x in o))
     out.append('    };')
     out.append('    public static readonly byte[][] PatchNew = {')
-    for a, o, n in PATCHES + ECRAN: out.append('        new byte[] { %s },' % ', '.join('0x%02x' % x for x in n))
+    for a, o, n in PATCHES + ECRAN + HILLS3: out.append('        new byte[] { %s },' % ', '.join('0x%02x' % x for x in n))
     out += ['    };', '}']
     with open(path, 'w', encoding='utf-8', newline='\r\n') as f:
         f.write('\n'.join(out) + '\n')
-    print('exporte', path, '(%d o de code, %d patchs)' % (len(code), len(PATCHES + ECRAN)))
+    print('exporte', path, '(%d o de code, %d patchs)' % (len(code), len(PATCHES + ECRAN + HILLS)))
 
 
 cmd = sys.argv[1] if len(sys.argv) > 1 and not sys.argv[1].startswith('--') else 'inject'
@@ -2700,8 +3230,8 @@ else:
         raise SystemExit('__FF.EXE non prepare : reserve en %#x' % POOL_BASE)
     if any(g.read(ZONE, FIN - ZONE)):
         raise SystemExit('zone du mod non nulle (deja injecte ?)')
-    liste = PATCHES + ECRAN
-    st = [g.read(a, len(old)) == old for a, old, new in liste]
+    liste = PATCHES + ECRAN + HILLS3
+    st = [g.read(a, len(old)) == old for a, old, new in PATCHES + ECRAN] + [hills_fast.as_before(g.read, p) for p in HILLS]
     if not all(st):
         raise SystemExit('octets inattendus : %s' % st)
     g.write(DATA, bytes(DATA_INIT))

@@ -9,15 +9,26 @@ static class HdPayload
     public static uint Zone, End, PoolBase, Code, Data, Smoothing, HudFilter, Frames, PoolMax, DriverMode, Valid, HdWidth, HdHeight, PoolVar, HudStretch, XCode, FpsValue, FpsColour, SpeedDone, SpeedOn, SpeedBad, SpeedOptional, SpeedList, SpeedCave;
     public static uint SvPtr, SvOff, SvOn;           // HD 1280x720 module (cockpit cameras in HD, pick fix), 0 = none
     public static byte[] SvCode;
+    public static uint PgPtr, PgOff, XCodeSize;      // HD 1280x720 presentation in pages (no tearing), 0 = none
+    public static byte[] PgCode;
     public static string[] SpeedNames = new string[0];
     public static byte[] CodeBytes, DataInit;
     public static uint[] PatchAt;
     public static byte[][] PatchOld, PatchNew;
+    public static string[] PatchWas;                 // for those, the SHA-256 of the game's bytes (null = PatchOld has them)
+    public static int PatchSpeed;                    // the patches from this one on are speed fixes (1280x720), PatchAt.Length = none
     public static bool English;
+    public static uint Unseen, Until;                // 848x480 under Terra Nova Uplink: what may be left out while nobody looks, and until when (tools/hd_mod.py), 0 = none
 
     public static void Use(bool english, bool wide, bool hd720 = false)
     {
         English = english;
+        Unseen = Until = 0;
+        if (wide && !hd720)
+        {
+            Unseen = english ? HdPayloadEnWide.Unseen : HdPayloadFrWide.Unseen;
+            Until = english ? HdPayloadEnWide.Until : HdPayloadFrWide.Until;
+        }
         if (wide && hd720 && english)
         {
             Zone = HdPayloadEn720.Zone; End = HdPayloadEn720.End; PoolBase = HdPayloadEn720.PoolBase; Code = HdPayloadEn720.Code; Data = HdPayloadEn720.Data;
@@ -28,6 +39,7 @@ static class HdPayload
             PatchAt = HdPayloadEn720.PatchAt; PatchOld = HdPayloadEn720.PatchOld; PatchNew = HdPayloadEn720.PatchNew; XCode = HdPayloadEn720.XCode; FpsValue = HdPayloadEn720.FpsValue; FpsColour = HdPayloadEn720.FpsColour;
             SpeedDone = HdPayloadEn720.SpeedDone; SpeedOn = HdPayloadEn720.SpeedOn; SpeedBad = HdPayloadEn720.SpeedBad; SpeedNames = HdPayloadEn720.SpeedNames; SpeedOptional = HdPayloadEn720.SpeedOptional;
             SvPtr = HdPayloadEn720.SvPtr; SvOff = HdPayloadEn720.SvOff; SvOn = HdPayloadEn720.SvOn; SvCode = HdPayloadEn720.SvCode; SpeedList = SpeedCave = 0;
+            PgPtr = HdPayloadEn720.PgPtr; PgOff = HdPayloadEn720.PgOff; XCodeSize = HdPayloadEn720.XCodeSize; PgCode = HdPayloadEn720.PgCode;
         }
         else if (wide && hd720)
         {
@@ -39,6 +51,7 @@ static class HdPayload
             PatchAt = HdPayloadFr720.PatchAt; PatchOld = HdPayloadFr720.PatchOld; PatchNew = HdPayloadFr720.PatchNew; XCode = HdPayloadFr720.XCode; FpsValue = HdPayloadFr720.FpsValue; FpsColour = HdPayloadFr720.FpsColour;
             SpeedDone = HdPayloadFr720.SpeedDone; SpeedOn = HdPayloadFr720.SpeedOn; SpeedBad = HdPayloadFr720.SpeedBad; SpeedNames = HdPayloadFr720.SpeedNames; SpeedOptional = HdPayloadFr720.SpeedOptional;
             SvPtr = HdPayloadFr720.SvPtr; SvOff = HdPayloadFr720.SvOff; SvOn = HdPayloadFr720.SvOn; SvCode = HdPayloadFr720.SvCode; SpeedList = SpeedCave = 0;
+            PgPtr = HdPayloadFr720.PgPtr; PgOff = HdPayloadFr720.PgOff; XCodeSize = HdPayloadFr720.XCodeSize; PgCode = HdPayloadFr720.PgCode;
         }
         else if (wide && english)
         {
@@ -48,7 +61,7 @@ static class HdPayload
             HdWidth = HdPayloadEnWide.HdWidth; HdHeight = HdPayloadEnWide.HdHeight; PoolVar = HdPayloadEnWide.PoolVar;
             HudStretch = HdPayloadEnWide.HudStretch; CodeBytes = HdPayloadEnWide.CodeBytes; DataInit = HdPayloadEnWide.DataInit;
             PatchAt = HdPayloadEnWide.PatchAt; PatchOld = HdPayloadEnWide.PatchOld; PatchNew = HdPayloadEnWide.PatchNew; XCode = HdPayloadEnWide.XCode; FpsValue = 0; FpsColour = 0; SpeedList = HdPayloadEnWide.SpeedList; SpeedCave = HdPayloadEnWide.SpeedCave;
-            SpeedDone = SpeedOn = SpeedBad = SpeedOptional = 0; SpeedNames = new string[0]; SvPtr = SvOff = SvOn = 0; SvCode = null;
+            SpeedDone = SpeedOn = SpeedBad = SpeedOptional = 0; SpeedNames = new string[0]; SvPtr = SvOff = SvOn = 0; SvCode = null; PgPtr = PgOff = XCodeSize = 0; PgCode = null;
         }
         else if (wide)
         {
@@ -58,7 +71,7 @@ static class HdPayload
             HdWidth = HdPayloadFrWide.HdWidth; HdHeight = HdPayloadFrWide.HdHeight; PoolVar = HdPayloadFrWide.PoolVar;
             HudStretch = HdPayloadFrWide.HudStretch; CodeBytes = HdPayloadFrWide.CodeBytes; DataInit = HdPayloadFrWide.DataInit;
             PatchAt = HdPayloadFrWide.PatchAt; PatchOld = HdPayloadFrWide.PatchOld; PatchNew = HdPayloadFrWide.PatchNew; XCode = HdPayloadFrWide.XCode; FpsValue = 0; FpsColour = 0; SpeedList = HdPayloadFrWide.SpeedList; SpeedCave = HdPayloadFrWide.SpeedCave;
-            SpeedDone = SpeedOn = SpeedBad = SpeedOptional = 0; SpeedNames = new string[0]; SvPtr = SvOff = SvOn = 0; SvCode = null;
+            SpeedDone = SpeedOn = SpeedBad = SpeedOptional = 0; SpeedNames = new string[0]; SvPtr = SvOff = SvOn = 0; SvCode = null; PgPtr = PgOff = XCodeSize = 0; PgCode = null;
         }
         else if (english)
         {
@@ -68,7 +81,7 @@ static class HdPayload
             HdWidth = HdPayloadEn.HdWidth; HdHeight = HdPayloadEn.HdHeight; PoolVar = HdPayloadEn.PoolVar;
             HudStretch = 0; CodeBytes = HdPayloadEn.CodeBytes; DataInit = HdPayloadEn.DataInit;
             PatchAt = HdPayloadEn.PatchAt; PatchOld = HdPayloadEn.PatchOld; PatchNew = HdPayloadEn.PatchNew; XCode = HdPayloadEn.XCode; FpsValue = 0; FpsColour = 0; SpeedList = HdPayloadEn.SpeedList; SpeedCave = HdPayloadEn.SpeedCave;
-            SpeedDone = SpeedOn = SpeedBad = SpeedOptional = 0; SpeedNames = new string[0]; SvPtr = SvOff = SvOn = 0; SvCode = null;
+            SpeedDone = SpeedOn = SpeedBad = SpeedOptional = 0; SpeedNames = new string[0]; SvPtr = SvOff = SvOn = 0; SvCode = null; PgPtr = PgOff = XCodeSize = 0; PgCode = null;
         }
         else
         {
@@ -78,7 +91,9 @@ static class HdPayload
             HdWidth = HdPayloadFr.HdWidth; HdHeight = HdPayloadFr.HdHeight; PoolVar = HdPayloadFr.PoolVar;
             HudStretch = 0; CodeBytes = HdPayloadFr.CodeBytes; DataInit = HdPayloadFr.DataInit;
             PatchAt = HdPayloadFr.PatchAt; PatchOld = HdPayloadFr.PatchOld; PatchNew = HdPayloadFr.PatchNew; XCode = HdPayloadFr.XCode; FpsValue = 0; FpsColour = 0; SpeedList = HdPayloadFr.SpeedList; SpeedCave = HdPayloadFr.SpeedCave;
-            SpeedDone = SpeedOn = SpeedBad = SpeedOptional = 0; SpeedNames = new string[0]; SvPtr = SvOff = SvOn = 0; SvCode = null;
+            SpeedDone = SpeedOn = SpeedBad = SpeedOptional = 0; SpeedNames = new string[0]; SvPtr = SvOff = SvOn = 0; SvCode = null; PgPtr = PgOff = XCodeSize = 0; PgCode = null;
         }
+        PatchWas = !(wide && hd720) ? new string[0] : english ? HdPayloadEn720.PatchWas : HdPayloadFr720.PatchWas;
+        PatchSpeed = !(wide && hd720) ? PatchAt.Length : english ? HdPayloadEn720.PatchSpeed : HdPayloadFr720.PatchSpeed;
     }
 }

@@ -17,8 +17,8 @@ static partial class TNPlus
         static readonly string[] IniDefaults = {
             "display = HD", "launch = GAME", "edition_menu = 0", "skip_intro = 0", "freelook = 1", "noclip = 0", "shift_run = 0", "view_distance = FAR", "terrain_detail = SHARPER",
             "terrain_fps = 60", "widescreen = 3", "wide_hud = 1", "wide_menus = 0", "fps_counter = 1", "speed_fixes = 1", "small_views = 1",
-            "update_check = 1", "stereo_fix = 0", "scaling = SHARP", "music = ROLAND", "awe32_exact = 0", "awe32_chorus = 3 1.2 0.3 0 sine",
-            "awe32_reverb = auto", "hit_fix = 1", "phys_fix = 1",
+            "tear_free = 1", "steady_ground = 1", "update_check = 1", "stereo_fix = 0", "scaling = SHARP", "music = ROLAND", "awe32_exact = 0", "awe32_chorus = 3 1.2 0.3 0 sine",
+            "awe32_reverb = auto", "hit_fix = 1", "phys_fix = 1", "pause_fix = 1",
             "thick_smoke = 0", "sky_pictures = 1", "field_of_view = GAME", "object_distance = MAX", "edge_objects = 1",
             "sensitivity_x = 12", "sensitivity_y = 8", "invert_y = 0", "noclip_speed = 15", "cpu_cycles = 1800000",
             "speed_version = 6", "key_freelook = 21", "key_noclip = 16", "key_distance = 24", "key_stereo = 41",
@@ -31,9 +31,9 @@ static partial class TNPlus
             return new[] {
                 "display = 320X400", "launch = DEMO 2", "edition_menu = 1", "skip_intro = 1", "freelook = 0", "noclip = 1", "shift_run = 1", "view_distance = NORMAL",
                 "terrain_detail = SHARP", "terrain_fps = 45", "widescreen = 1", "wide_hud = 0", "wide_menus = 1", "fps_counter = 0",
-                "speed_fixes = 0", "small_views = 0", "update_check = 0", "stereo_fix = 1", "scaling = GAME'S OWN",
+                "speed_fixes = 0", "unseen = 2", "small_views = 0", "tear_free = 0", "steady_ground = 0", "update_check = 0", "stereo_fix = 1", "scaling = GAME'S OWN",
                 "music = AWE32", "awe32_exact = 1", "awe32_chorus = 2 0.5 1.5 10 triangle", "awe32_reverb = 0.8 0.25 50 0.4",
-                "hit_fix = 0", "phys_fix = 0", "thick_smoke = 1", "sky_pictures = 0", "field_of_view = 110",
+                "hit_fix = 0", "phys_fix = 0", "jets = 80", "armour_back = " + (ARMOUR_BACK ? 0 : 1), "pause_fix = 0", "thick_smoke = 1", "sky_pictures = 0", "field_of_view = 110",
                 "object_distance = GAME", "edge_objects = 0", "wide_attach = 1", "inplace_attach = 1", "keep_dos = 1",
                 "smooth_cells = 40", "sensitivity_x = 20", "sensitivity_y = 3", "invert_y = 1", "noclip_speed = 2.5",
                 "cpu_cycles = 2200000", "speed_version = 6", "key_freelook = 3F", "key_noclip = 40", "key_distance = 26",
@@ -275,6 +275,25 @@ static partial class TNPlus
             No(OptEditionMenu, "edition_menu = 0");
         }
 
+        // the armour that comes back by the clock: only what is not the default is written, so that a default changed later
+        // reaches everybody who never said anything, and what somebody did say stays
+        [Test] static void Ini_ArmourBack_OnlyWhatIsNotTheDefaultIsWritten()
+        {
+            Eq(ARMOUR_BACK, OptArmourBack, "the code default");
+            IniPut("freelook = 1"); IniLoad();
+            Eq(ARMOUR_BACK, OptArmourBack, "no armour_back line: the default");
+            foreach (bool said in new[] { true, false })
+            {
+                IniPut("armour_back = " + (said ? 1 : 0)); IniLoad();
+                Eq(said, OptArmourBack, "read, " + said); Eq(0, OptJets, "the jets left alone");
+                SaveSettings();
+                Eq(said == ARMOUR_BACK ? null : said ? "1" : "0", IniSavedValue("armour_back"), "written, " + said);
+                OptArmourBack = ARMOUR_BACK;                                // (as at the next start)
+                IniLoad();
+                Eq(said, OptArmourBack, "read back, " + said);
+            }
+        }
+
         // ---------------------------------------------------------------- round trips
         [Test] static void Ini_RoundTrip_EverySettingRead()
         {
@@ -287,10 +306,10 @@ static partial class TNPlus
             Eq(0, OptDistance, "view_distance"); Eq(1, OptDetail, "terrain_detail"); Eq(45, OptTerrainFps, "terrain_fps");
             Eq(1, WideMode(), "widescreen"); Ok(OptWide, "OptWide"); No(OptWideTrue, "OptWideTrue"); No(OptHd720, "OptHd720");
             No(OptWideHud, "wide_hud"); Ok(OptWideMenus, "wide_menus"); No(OptFpsCounter, "fps_counter"); No(OptSpeedFix, "speed_fixes");
-            No(OptSmallViews, "small_views"); No(OptUpdateCheck, "update_check"); Ok(OptStereoFix, "stereo_fix");
+            Eq(2, OptUnseen, "unseen"); No(OptSmallViews, "small_views"); No(OptUpdateCheck, "update_check"); Ok(OptStereoFix, "stereo_fix");
             Eq(0, OptScaling, "scaling"); Eq(3, OptMusic, "music"); Ok(OptAweExact, "awe32_exact");
             Eq("2 0.5 1.5 10 triangle", OptAweChorus, "awe32_chorus"); Eq("0.8 0.25 50 0.4", OptAweReverb, "awe32_reverb");
-            No(OptHitFix, "hit_fix"); No(OptPhysFix, "phys_fix"); Ok(OptThickSmoke, "thick_smoke"); No(OptSkyPictures, "sky_pictures");
+            No(OptHitFix, "hit_fix"); No(OptPhysFix, "phys_fix"); Eq(80, OptJets, "jets"); Eq(!ARMOUR_BACK, OptArmourBack, "armour_back"); No(OptPauseFix, "pause_fix"); Ok(OptThickSmoke, "thick_smoke"); No(OptSkyPictures, "sky_pictures");
             Eq(3, OptFov, "field_of_view"); Eq(0, OptObjDist, "object_distance"); No(OptEdge, "edge_objects");
             Ok(OptWideAttach, "wide_attach"); Ok(OptInPlaceAttach, "inplace_attach"); Ok(OptKeepDos, "keep_dos");
             Eq(40, OptSmoothCells, "smooth_cells");

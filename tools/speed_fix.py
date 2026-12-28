@@ -9,9 +9,12 @@
 # Found and checked by the performance study of 2026-10-16 (Unicorn: old and new code run from the same states,
 # registers, flags and memory compared). Every group draws the same pixels: nothing changes on screen.
 #   python speed_fix.py EN_IMAGE FR_IMAGE      checks the groups against memory images (RAM 0x1AB000-0x470000)
-import struct, sys
+import os, struct, sys
 from keystone import Ks, KS_ARCH_X86, KS_MODE_32
 from capstone import Cs, CS_ARCH_X86, CS_MODE_32
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sprite_fast
 
 ks = Ks(KS_ARCH_X86, KS_MODE_32)
 asm = lambda src, at: bytes(ks.asm(src, at)[0])
@@ -153,6 +156,8 @@ def terrain_groups(L, ret_at):
     ]
 
 
+# In 1280x720 the walk over the far hills is written again by TN+ (hills_fast.py): these groups have nothing left to do there.
+HILLS = ('raycaster step', 'terrain returns', 'slab side')
 OPTIONAL = {'cloud span'}       # skipped quietly when its slot was already written (3D drawn before the first HD frame)
 
 # ---------------------------------------------------------------- lot 4: two SETcc still interpreted (2026-11-16)
@@ -1521,9 +1526,29 @@ def tf_mode(fr, tab_at, where):
         0x3317A0 + d, tab_at + where[a + d]) for a in (0x331760, 0x331780))
 
 
+# ---------------------------------------------------------------- plain fill in 1280x720 (EN 0x2F0EB7)
+# The drawing library's fill in dwords (sky, far ground, the pictures' background: some 100,000 dwords a picture with 1280
+# columns) went through a loop with two jumps each 32 bytes and a read thrown away, to wake an old processor's cache.
+# 'rep stosd' instead: a whole fill in one block of DOSBox's. Same bytes in the same places, same registers for the callers
+# (EAX past the end), but for ECX: always 0 here, 1 in the game's when the length leaves 3 over a multiple of 4. None of its
+# four callers reads it. Only in this block: written by the game itself at the first 3D picture, since the menus use
+# the routine too. The first six bytes tell the routine. FR: code +0x1F0.
+FILL = dict(en=0x2F0EB7, fr=0x2F10A7)
+
+
+def fill_group(at):
+    # .byte: ES kept, ES = DS, ES back (Keystone puts a 16-bit prefix on them)
+    new = asm('jecxz f_z\n PP edi\n .byte 6, 0x1e, 7\n mov edi, eax\n mov eax, edx\n rep stosd dword ptr es:[edi], eax\n'
+              ' mov eax, edi\n .byte 7\n pop edi\nf_z: ret'.replace('PP', 'pu' 'sh'), at)
+    assert len(new) <= 107
+    return ('plain fill', [rec(at, '0bc97467a81f' + '..' * (len(new) - 6), new.hex())])
+
+
 def build(fr, base, done, ok, bad):
     """our block at base: T (256 B, rebuilt by the sky routine each frame), the patcher, our routines, the table.
-    Returns (bytes, patcher address, groups)."""
+    Returns (bytes, patcher address, groups). Without the groups of HILLS: this block is the 1280x720's only."""
+    groups = lambda fr, cv, T: [(n, r) for n, r in globals()['groups'](fr, dict(cv, ret=0), T) if n not in HILLS] + [sprite_fast.group(fr, rec), fill_group(FILL['fr' if fr else 'en'])]
+    caves = lambda fr, T: [(n, f) for n, f in globals()['caves'](fr, T) if n != 'ret']
     T = base
     at = base + 0x100
     where = {}
@@ -1572,6 +1597,7 @@ def apply(mem, gs, base=0x1AB000):
 def check(image, fr, base=0x468100):
     """the groups applied to a memory image like the patcher does; returns True if every non-optional one goes on"""
     mem = bytearray(open(image, 'rb').read())
+    for a, _, new, was in sprite_fast.patches(fr): mem[a - 0x1AB000:a - 0x1AB000 + len(new)] = new     # (TN+ lays it at the menu)
     blob, pat, gs = build(fr, base, 0x466000, 0x466004, 0x466008)
     good = True
     for name, st in apply(mem, gs):

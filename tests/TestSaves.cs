@@ -659,7 +659,7 @@ static partial class TNPlus
             SavesNewer(true, "1.2.4", "1.2.3-coop3");
             SavesNewer(true, "1.3.0", "1.2.3-coop3");
             SavesNewer(false, "1.2.2", "1.2.3-coop3");
-            SavesNewer(false, "1.2.3", "1.2.3-beta-2");
+            SavesNewer(true, "1.2.3", "1.2.3-beta-2");   // its release is out
         }
 
         [Test] static void Saves_VersionGarbageIsFalse()
@@ -689,6 +689,53 @@ static partial class TNPlus
             Eq("1.2.4", ReleaseTag(json), "tag v1.2.4");
             Ok(NewerVersion(ReleaseTag(json), "1.2.3"), "1.2.4 is an update for 1.2.3");
             Eq("2.0.1", ReleaseTag(json.Replace("\n", "\r\n").Replace("v1.2.4", "v2.0.1")), "the same with CRLF");
+        }
+
+        [Test] static void Saves_BetaIsOfferedItsRelease()
+        {
+            Ok(NewerVersion("1.2.13", "1.2.13-beta.1"), "beta 1 -> its release");
+            Ok(NewerVersion("1.2.14", "1.2.13-beta.1"), "beta 1 -> a later release");
+            No(NewerVersion("1.2.12", "1.2.13-beta.1"), "beta 1 -> an older release");
+            No(NewerVersion("1.2.10", "1.2.13-beta.1"), "beta 1 -> the page of today");
+            No(NewerVersion("1.2.13", "1.2.13"), "a release -> itself");
+            No(NewerVersion("1.2.13", "1.2.13-coop3"), "a coop build -> the same number");
+        }
+
+        // GitHub's list: "1.2.13-beta.1!" = a pre-release
+        static string SavesList(params string[] tags)
+        {
+            string s = "[";
+            foreach (string x in tags) s += "{\"url\":\"u\",\"tag_name\": \"v" + x.TrimEnd('!') + "\",\"name\":\"n\",\"draft\":false,\"prerelease\": " + (x.EndsWith("!") ? "true" : "false") +
+                ",\"assets\":[],\"body\":\"\\\"tag_name\\\": \\\"v9.9.9\\\", \\\"prerelease\\\": false\"},";
+            return s.TrimEnd(',') + "]";
+        }
+
+        static void SavesLights(string what, string current, int stable, int beta, params string[] tags)
+        {
+            Channels c = ReadChannels(SavesList(tags), current);
+            Eq(stable, c.StableLight, what + ", stable: " + c.StableText); Eq(beta, c.BetaLight, what + ", beta: " + c.BetaText);
+            Eq(stable == 2 || beta == 1 || current.Contains("-beta"), c.StableUrl != null, what + ": stable link (in a beta, the way back)"); Eq(beta == 2, c.BetaUrl != null, what + ": beta link");
+        }
+
+        [Test] static void Saves_TwoLights()
+        {
+            SavesLights("up to date, no beta", "1.2.10", 1, 0, "1.2.10", "1.2.9");
+            SavesLights("up to date, a newer beta", "1.2.10", 1, 2, "1.2.13-beta.1!", "1.2.10");
+            SavesLights("behind, a newer beta", "1.2.9", 2, 2, "1.2.13-beta.1!", "1.2.10");
+            SavesLights("behind, the beta is older than the stable", "1.2.10", 2, 0, "1.2.13", "1.2.13-beta.2!", "1.2.10");
+            SavesLights("the beta has the number of the stable", "1.2.13", 1, 0, "1.2.13", "1.2.13-beta.2!");
+            SavesLights("in the newest beta", "1.2.13-beta.1", 0, 1, "1.2.13-beta.1!", "1.2.10");
+            SavesLights("in a beta, the next one is out", "1.2.13-beta.1", 0, 2, "1.2.13-beta.10!", "1.2.13-beta.2!", "1.2.10");
+            Eq("1.2.13-beta.10", ReadChannels(SavesList("1.2.13-beta.10!", "1.2.13-beta.2!", "1.2.10"), "1.2.10").Beta, "10 after 2");
+            SavesLights("in a beta, its release is out", "1.2.13-beta.1", 2, 0, "1.2.13", "1.2.13-beta.1!", "1.2.10");
+            SavesLights("in a beta, a later release and a later beta", "1.2.13-beta.1", 2, 2, "1.2.15-beta.1!", "1.2.14", "1.2.13");
+            SavesLights("an older page put online last", "1.2.13", 1, 0, "1.2.10", "1.2.13");
+            SavesLights("pages of the co-op builds do not count", "1.2.10", 1, 0, "1.2.3-coop10", "1.2.99-coop3!", "1.2.10");
+            SavesLights("a coop build", "1.2.10-coop3", 1, 0, "1.2.10");
+            SavesLights("ahead of everything (a try copy)", "1.2.14-test2", 1, 0, "1.2.10");
+            Eq("https://github.com/skw-1337/terra-nova-plus/releases/tag/v1.2.13-beta.1", ReadChannels(SavesList("1.2.13-beta.1!", "1.2.10"), "1.2.10").BetaUrl, "the beta's own page");
+            foreach (string none in new[] { null, "", "[]", "garbage", "{\"message\":\"rate limit\"}", SavesList("1.2.13-beta.1!") })
+            { Channels c = ReadChannels(none, "1.2.10"); Eq(0, c.StableLight + c.BetaLight, "no answer: both off"); Has(c.StableText, "FAILED", "and said"); }
         }
 
         [Test] static void Saves_TagWithoutVAndSpacing()
@@ -743,7 +790,7 @@ static partial class TNPlus
             Version v = null;
             try { v = new Version(cur); } catch (Exception e) { Fail("VERSION " + Show(VERSION) + " is not a version: " + e.Message); }
             Ok(v.Build >= 0 && v.Revision < 0, "VERSION has 3 numbers like the release tags (vX.Y.Z): " + Show(VERSION));
-            No(NewerVersion(cur, VERSION), "VERSION is not newer than itself");
+            Eq(VERSION.Contains("-beta"), NewerVersion(cur, VERSION), "the release of the same number is an update for a beta only");
             No(NewerVersion(VERSION, VERSION), "VERSION (as the latest) is not newer than itself");
             Eq(cur, ReleaseTag("{\"tag_name\": \"v" + VERSION + "\"}"), "its release tag gives it back");
             Ok(NewerVersion(new Version(v.Major, v.Minor, v.Build + 1).ToString(), VERSION), "the next patch is an update");

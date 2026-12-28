@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 
 static partial class TNPlus
 {
@@ -53,7 +54,7 @@ static partial class TNPlus
             OptDetail = 2; OptTerrainFps = 60; OptSmoothCells = 0;
             farTerrain = true; smoothState = 1; hdState = 1; haveDetail = true; ringGuardState = 1;
             aTerrain = 0x200000;                    // zeros: FixDetail finds no ring layout and writes nothing
-            adaptCells = 0; adaptT = -1; adaptHold = 0; adaptNoGrow = 0; adaptFrames = 0; adaptGood = 0;
+            adaptCells = 0; adaptT = -1; adaptStepAt = 0; adaptPace = 1; adaptDir = 0; adaptNoGrow = 0; adaptFrames = 0; adaptGood = 0; adaptWait = 10; adaptGrewAt = -1;
         }
 
         // one AdaptTerrain call at time now with the game's frame counter at frames
@@ -61,6 +62,20 @@ static partial class TNPlus
         {
             g.PutInt(HdPayload.Frames, frames);
             AdaptTerrain(now);
+        }
+
+        // a second of play at fps pictures a second, TN+ looking 20 times: the most cells the ring moved in one look
+        static int MiscAdaptSecond(FakeGame g, ref double t, ref double frames, double fps)
+        {
+            int most = 0;
+            for (int k = 1; k <= 20; k++)
+            {
+                int was = SmoothCells();
+                MiscAdapt(g, t + k * 0.05, (int)(frames + fps * k * 0.05));
+                most = Math.Max(most, Math.Abs(SmoothCells() - was));
+            }
+            t += 1; frames += fps;
+            return most;
         }
 
         // the game's 6-ring layout of the terrain camera (as FixDetail expects it), ring ends 4 / 12 / 30 / 64 / 100 / 240
@@ -485,7 +500,6 @@ static partial class TNPlus
             }
             Eq(24, SMOOTH_TO[2], "SHARPER near = the near cap of smooth_cells and the adaptive minimum");
             Eq(48, SMOOTH_FAR[2], "SHARPER far = the far cap of smooth_cells and the adaptive maximum");
-            Eq(0, (SMOOTH_FAR[2] - SMOOTH_TO[2]) % 8, "the adaptive steps of 8 cells land on both ends");
         }
 
         [Test] static void Misc_Tables_ViewDistance()
@@ -590,6 +604,26 @@ static partial class TNPlus
             byte[] t2 = FogTable(2000);
             Eq((byte)0, t2[149], "r 2000: index 149"); Eq((byte)1, t2[150], "r 2000: level 1 at 150");
             Eq((byte)6, t2[1023], "r 2000 (largest weather radius used): 6 at the end");
+        }
+
+        [Test] static void Misc_Fog_StartsPastTheSmoothGround()
+        {
+            using (FakeGame g = new FakeGame())
+            {
+                MiscAdaptOn();
+                Eq(48, SmoothReach(), "SHARPER, prepared exe");
+                adaptCells = 30; Eq(48, SmoothReach(), "the longest it can be, not the length of the moment: the fog stays where it is");
+                byte[] t = FogTable(180), was = FogTable(180);
+                Eq((byte)2, was[48], "before: from no fog to its 2nd level where the smooth ground ends");
+                FogPastSmooth(t, SmoothReach());
+                for (int i = 0; i <= 51; i++) Eq((byte)0, t[i], "row " + i + ": no fog, like the smooth ground");
+                for (int i = 1; i < 1024; i++) Ok(t[i] - t[i - 1] == 0 || t[i] - t[i - 1] == 1, "row " + i + ": one level at a time");
+                for (int i = 72; i < 1024; i++) Eq(was[i], t[i], "row " + i + ": FAR's fog as before");
+                OptDetail = 1; Eq(32, SmoothReach(), "SHARP");
+                OptDetail = 0; Eq(0, SmoothReach(), "GAME: the game's ring, its fog");
+                FogPastSmooth(was, 0); EqBytes(FogTable(180), was, "GAME: nothing changed");
+                OptDetail = 2; smoothState = -1; Eq(0, SmoothReach(), "smooth ground unavailable");
+            }
         }
 
         [Test] static void Misc_FogTable_LargerRadiusPushesFogBack()
@@ -884,10 +918,10 @@ static partial class TNPlus
             using (FakeGame g = new FakeGame())
             {
                 HdPayload.Use(true, true, true); hdState = 1;
-                Eq(18, HdPayload.SpeedNames.Length, "18 speed fix groups");
-                g.PutInt(HdPayload.SpeedDone, 1); g.PutUInt(HdPayload.SpeedOn, 0x3FFFF);
+                Eq(17, HdPayload.SpeedNames.Length, "17 speed fix groups (the three of the far hills: written by TN+ in 1280x720)");
+                g.PutInt(HdPayload.SpeedDone, 1); g.PutUInt(HdPayload.SpeedOn, 0x1FFFF);
                 string said = MiscSaid(SpeedFixReport);
-                Has(said, "Speed fixes ON (18 of 18)", "all on");
+                Has(said, "Speed fixes ON (17 of 17)", "all on");
                 HasNot(said, "unexpected", "nothing unexpected");
                 Ok(speedSaid, "said once");
             }
@@ -898,10 +932,10 @@ static partial class TNPlus
             using (FakeGame g = new FakeGame())
             {
                 HdPayload.Use(true, true, true); hdState = 1;
-                Eq(0x800u, HdPayload.SpeedOptional, "the optional group: bit 11");
-                Eq("cloud span", HdPayload.SpeedNames[11], "its name");
-                g.PutInt(HdPayload.SpeedDone, 1); g.PutUInt(HdPayload.SpeedOn, 0x3FFFF & ~0x800u); g.PutUInt(HdPayload.SpeedBad, 0x800);
-                Has(MiscSaid(SpeedFixReport), "Speed fixes ON (17 of 18)", "the optional group off: still ON, counted out");
+                Eq(0x200u, HdPayload.SpeedOptional, "the optional group: bit 9");
+                Eq("cloud span", HdPayload.SpeedNames[9], "its name");
+                g.PutInt(HdPayload.SpeedDone, 1); g.PutUInt(HdPayload.SpeedOn, 0x1FFFF & ~0x200u); g.PutUInt(HdPayload.SpeedBad, 0x200);
+                Has(MiscSaid(SpeedFixReport), "Speed fixes ON (16 of 17)", "the optional group off: still ON, counted out");
             }
         }
 
@@ -910,10 +944,10 @@ static partial class TNPlus
             using (FakeGame g = new FakeGame())
             {
                 HdPayload.Use(false, true, true); hdState = 1;
-                uint bad = (1u << 1) | (1u << 4) | (1u << 11);
-                g.PutInt(HdPayload.SpeedDone, 1); g.PutUInt(HdPayload.SpeedOn, 0x3FFFF & ~bad); g.PutUInt(HdPayload.SpeedBad, bad);
+                uint bad = (1u << 1) | (1u << 4) | (1u << 9);
+                g.PutInt(HdPayload.SpeedDone, 1); g.PutUInt(HdPayload.SpeedOn, 0x1FFFF & ~bad); g.PutUInt(HdPayload.SpeedBad, bad);
                 string said = MiscSaid(SpeedFixReport);
-                Has(said, "Speed fixes: 15 of 18 on, unexpected game code for horizon test, map cell key", "the groups not on, the optional one left out");
+                Has(said, "Speed fixes: 14 of 17 on, unexpected game code for horizon test, map cell key", "the groups not on, the optional one left out");
                 HasNot(said, "cloud span", "the optional group is not listed");
             }
         }
@@ -923,10 +957,10 @@ static partial class TNPlus
             using (FakeGame g = new FakeGame())
             {
                 HdPayload.Use(true, true, true); hdState = 1;
-                g.PutInt(HdPayload.SpeedDone, 1); g.PutUInt(HdPayload.SpeedOn, 0); g.PutUInt(HdPayload.SpeedBad, 0x3FFFF);
+                g.PutInt(HdPayload.SpeedDone, 1); g.PutUInt(HdPayload.SpeedOn, 0); g.PutUInt(HdPayload.SpeedBad, 0x1FFFF);
                 List<string> names = new List<string>(HdPayload.SpeedNames);
-                names.RemoveAt(11);
-                Has(MiscSaid(SpeedFixReport), "Speed fixes: 0 of 18 on, unexpected game code for " + string.Join(", ", names.ToArray()), "every group but the optional one listed");
+                names.RemoveAt(9);
+                Has(MiscSaid(SpeedFixReport), "Speed fixes: 0 of 17 on, unexpected game code for " + string.Join(", ", names.ToArray()), "every group but the optional one listed");
             }
         }
 
@@ -936,7 +970,7 @@ static partial class TNPlus
             {
                 HdPayload.Use(true, true, true); hdState = 1;
                 g.PutInt(HdPayload.SpeedDone, 1); g.PutUInt(HdPayload.SpeedOn, 0xFFFFFFFF);
-                Has(MiscSaid(SpeedFixReport), "Speed fixes ON (18 of 18)", "bits 18-31 do not count");
+                Has(MiscSaid(SpeedFixReport), "Speed fixes ON (17 of 17)", "bits 17-31 do not count");
             }
         }
 
@@ -945,14 +979,14 @@ static partial class TNPlus
             using (FakeGame g = new FakeGame())
             {
                 HdPayload.Use(true, true, true); hdState = 1;
-                g.PutUInt(HdPayload.SpeedOn, 0x3FFFF);
+                g.PutUInt(HdPayload.SpeedOn, 0x1FFFF);
                 Eq("", MiscSaid(SpeedFixReport), "the game has not run its first 3D frame (done = 0)");
                 No(speedSaid, "not said yet");
                 g.PutInt(HdPayload.SpeedDone, 1); g.PutUInt(HdPayload.SpeedOn, 0); g.PutUInt(HdPayload.SpeedBad, 0);
                 Eq("", MiscSaid(SpeedFixReport), "done but no bit at all: nothing to say yet");
                 No(speedSaid, "still not said");
-                g.PutUInt(HdPayload.SpeedOn, 0x3FFFF);
-                Has(MiscSaid(SpeedFixReport), "Speed fixes ON (18 of 18)", "said when the bits are there");
+                g.PutUInt(HdPayload.SpeedOn, 0x1FFFF);
+                Has(MiscSaid(SpeedFixReport), "Speed fixes ON (17 of 17)", "said when the bits are there");
                 g.PutUInt(HdPayload.SpeedOn, 1);
                 Eq("", MiscSaid(SpeedFixReport), "said once only");
             }
@@ -963,7 +997,7 @@ static partial class TNPlus
             using (FakeGame g = new FakeGame())
             {
                 HdPayload.Use(true, true, true);
-                g.PutInt(HdPayload.SpeedDone, 1); g.PutUInt(HdPayload.SpeedOn, 0xFFFF);
+                g.PutInt(HdPayload.SpeedDone, 1); g.PutUInt(HdPayload.SpeedOn, 0x1FFFF);
                 hdState = 0;
                 Eq("", MiscSaid(SpeedFixReport), "HD not running");
                 hdState = 1; OptSpeedFix = false;
@@ -975,21 +1009,91 @@ static partial class TNPlus
             }
         }
 
+        // ================================================================ TN+ during the game
+        // a game that is there, one that is left (another text in memory), a DOSBox that is closed
+        [Test] static void Misc_GameStillLoaded()
+        {
+            uint before = aHazeText;
+            try
+            {
+                using (FakeGame g = new FakeGame())
+                {
+                    aHazeText = 0x300000; g.Put(aHazeText, HAZE_TEXT);
+                    Ok(GameStillLoaded(), "the game's text is there");
+                    g.Mem[aHazeText + 3] ^= 1;
+                    IntPtr h = hProc; No(GameStillLoaded(), "another text"); Ok(hProc == IntPtr.Zero, "detached");
+                    hProc = h; gamePid = Process.GetCurrentProcess().Id;
+                }
+                using (Process p = Process.Start(new ProcessStartInfo("cmd.exe", "/c exit") { UseShellExecute = false, CreateNoWindow = true }))
+                {
+                    p.WaitForExit();
+                    hProc = OpenProcess(0x438, false, p.Id); gamePid = p.Id;      // (p keeps the closed process known to Windows)
+                    No(hProc == IntPtr.Zero, "a handle on it, as TN+ has one");
+                    No(GameStillLoaded(), "closed"); Ok(hProc == IntPtr.Zero && gamePid == 0, "detached");
+                }
+            }
+            finally { aHazeText = before; hProc = IntPtr.Zero; gamePid = 0; }
+        }
+
+        [DllImport("kernel32.dll")] static extern bool GetProcessInformation(IntPtr h, int cls, uint[] info, int size);
+        // minimized during the game, TN+ keeps its 1 ms sleeps on Windows 11
+        [Test] static void Misc_ShortSleepsKept()
+        {
+            uint[] now = { 1, 0, 0 };
+            bool kept = KeepShortSleeps();
+            if (!kept || !GetProcessInformation(new IntPtr(-1), 4, now, 12)) return;     // an older Windows has no such thing to refuse
+            Eq(0u, now[2], "nothing slowed down"); Ok((now[1] & 1) != 0, "speed asked for");
+            if (Environment.OSVersion.Version.Major > 6 && now[1] != 1) Eq(5u, now[1], "speed and timers asked for");
+        }
+
         // ================================================================ adaptive terrain (SHARPER in HD)
+        // The ground past the ring has another look: a ring that moves several cells in one picture is seen as a hillside
+        // that changes at once (8 cells up to 1.2.12).
+        [Test] static void Misc_AdaptTerrain_NeverJumps()
+        {
+            using (FakeGame g = new FakeGame())
+            {
+                foreach (double wave in new double[] { 6, 20, 40 })      // slow and good views in turn, a period in seconds
+                {
+                    MiscAdaptOn();
+                    double t = 10, f = 0; int most = 0, low = 48;
+                    MiscAdapt(g, t, 0);
+                    for (int s = 0; s < 240; s++)
+                    {
+                        most = Math.Max(most, MiscAdaptSecond(g, ref t, ref f, s % wave < wave / 2 ? 40 : 100));
+                        low = Math.Min(low, SmoothCells());
+                    }
+                    Ok(low < 48, "a wave of " + wave + " s: the ring does adapt");
+                    Eq(1, most, "a wave of " + wave + " s: never more than one cell at a time");
+                }
+            }
+        }
+
         [Test] static void Misc_AdaptTerrain_ShrinksBelowTheTarget()
         {
             using (FakeGame g = new FakeGame())
             {
                 MiscAdaptOn();
-                MiscAdapt(g, 10, 0);
+                double t = 10, f = 0;
+                MiscAdapt(g, t, 0);
                 Eq(48, SmoothCells(), "start: 48 cells");
-                // 50 fps every second: -8 cells, then 2 s to settle, down to 24
-                int[] want = { 40, 40, 32, 32, 24, 24, 24, 24 };
-                for (int s = 1; s <= want.Length; s++)
-                {
-                    MiscAdapt(g, 10 + s, 50 * s);
-                    Eq(want[s - 1], SmoothCells(), "50 fps, second " + s);
-                }
+                MiscAdaptSecond(g, ref t, ref f, 50);
+                Eq(47, SmoothCells(), "50 fps over the first second: the first cell");
+                for (int s = 0; s < 3; s++) MiscAdaptSecond(g, ref t, ref f, 50);
+                Eq(41, SmoothCells(), "then 2 cells a second");
+                for (int s = 0; s < 10; s++) MiscAdaptSecond(g, ref t, ref f, 50);
+                Eq(24, SmoothCells(), "down to 24, no further");
+
+                MiscAdaptOn(); t = 10; f = 0;
+                MiscAdapt(g, t, 0);
+                for (int s = 0; s < 8; s++) MiscAdaptSecond(g, ref t, ref f, 30);
+                Eq(24, SmoothCells(), "30 fps (under 3/4 of the target): 4 cells a second, at 24 within 8 s");
+
+                MiscAdaptOn(); t = 10; f = 0;
+                MiscAdapt(g, t, 0);
+                MiscAdaptSecond(g, ref t, ref f, 50);
+                for (int s = 0; s < 5; s++) MiscAdaptSecond(g, ref t, ref f, 65);
+                Eq(46, SmoothCells(), "one slow second, then 65 fps: two cells and it stays there");
             }
         }
 
@@ -999,37 +1103,78 @@ static partial class TNPlus
             {
                 MiscAdaptOn();
                 adaptCells = 24;                    // shrunk long ago
-                MiscAdapt(g, 10, 0);
-                // 100 fps (x 0.8 = 80 > 62): +8 cells after 3 good seconds; the second after a change does not count
-                int[] want = { 24, 24, 32, 32, 32, 32, 40, 40, 40, 40, 48, 48, 48, 48, 48 };
+                double t = 10, f = 0;
+                MiscAdapt(g, t, 0);
+                // 100 fps (x 0.8 = 80 > 62): 3 good seconds, then a cell a second
+                int[] want = { 24, 24, 25, 26, 27, 28 };
                 for (int s = 1; s <= want.Length; s++)
                 {
-                    MiscAdapt(g, 10 + s, 100 * s);
+                    MiscAdaptSecond(g, ref t, ref f, 100);
                     Eq(want[s - 1], SmoothCells(), "100 fps, second " + s);
                 }
+                for (int s = 0; s < 30; s++) MiscAdaptSecond(g, ref t, ref f, 100);
                 Eq(48, adaptCells, "the ring stays at 48");
-                MiscAdaptOn(); adaptCells = 44;     // off the 8-cell grid (not reached by adapting): never past 48
-                for (int s = 0; s <= 4; s++) MiscAdapt(g, 10 + s, 100 * s);
-                Eq(48, adaptCells, "44 + 8 is capped at 48");
             }
         }
 
-        [Test] static void Misc_AdaptTerrain_NoGrowthWithin10sOfAShrink()
+        [Test] static void Misc_AdaptTerrain_NeverGrowsUnpainted()
         {
             using (FakeGame g = new FakeGame())
             {
                 MiscAdaptOn();
-                MiscAdapt(g, 10, 0);
-                MiscAdapt(g, 11, 50);
-                Eq(40, SmoothCells(), "shrunk at t = 11");
-                int frames = 50;
-                for (int t = 12; t <= 20; t++)
+                OptUnseen = 2;                      // unpainted pictures: 200 a second say nothing of the ground's cost
+                adaptCells = 24;
+                double t = 10, f = 0;
+                MiscAdapt(g, t, 0);
+                for (int s = 0; s < 15; s++) MiscAdaptSecond(g, ref t, ref f, 200);
+                Eq(24, SmoothCells(), "200 fps for 15 s with unseen = 2: still 24 cells");
+                adaptCells = 48;
+                for (int s = 0; s < 15; s++) MiscAdaptSecond(g, ref t, ref f, 50);
+                Eq(24, SmoothCells(), "50 fps with unseen = 2: shrinks as always");
+                OptUnseen = 1;                      // (the window alone: painted pictures, they grow as always)
+                for (int s = 0; s < 15; s++) MiscAdaptSecond(g, ref t, ref f, 200);
+                Ok(SmoothCells() > 24, "200 fps for 15 s with unseen = 1: grows");
+                OptUnseen = 0;
+            }
+        }
+
+        [Test] static void Misc_AdaptTerrain_NoGrowthWithin10sOfASlowSecond()
+        {
+            using (FakeGame g = new FakeGame())
+            {
+                MiscAdaptOn();
+                double t = 10, f = 0;
+                MiscAdapt(g, t, 0);
+                MiscAdaptSecond(g, ref t, ref f, 50); MiscAdaptSecond(g, ref t, ref f, 100);
+                Eq(46, SmoothCells(), "one slow second, measured at t = 11: two cells less");
+                while (t < 20.5) { MiscAdaptSecond(g, ref t, ref f, 100); if (t < 20.5) Eq(46, SmoothCells(), "100 fps at t = " + t + ": no growth within 10 s"); }
+                MiscAdaptSecond(g, ref t, ref f, 100); MiscAdaptSecond(g, ref t, ref f, 100);
+                Ok(SmoothCells() > 46, "then it grows back");
+            }
+        }
+
+        [Test] static void Misc_AdaptTerrain_SwingWaitsLonger()
+        {
+            using (FakeGame g = new FakeGame())
+            {
+                MiscAdaptOn();
+                double t = 10, f = 0;
+                MiscAdapt(g, t, 0);
+                for (int s = 0; s < 4; s++) MiscAdaptSecond(g, ref t, ref f, 50);
+                Eq(10.0, adaptWait, "slow seconds at the start: the usual 10 s");
+                double[] waits = { 20, 40, 80, 160, 160 };
+                foreach (double w in waits)
                 {
-                    frames += 100; MiscAdapt(g, t, frames);
-                    Eq(40, SmoothCells(), "100 fps at t = " + t + ": no growth within 10 s of the shrink");
+                    int was = SmoothCells(); double from = t;
+                    while (SmoothCells() <= was && t < 3000) { was = Math.Min(was, SmoothCells()); MiscAdaptSecond(g, ref t, ref f, 100); }
+                    Ok(t - from >= w / 2 - 2.5, "waits " + w / 2 + " s before it grows (" + (t - from) + ")");
+                    for (int s = 0; s < 4; s++) MiscAdaptSecond(g, ref t, ref f, 50);
+                    Eq(w, adaptWait, "slow again right after: the growth did not hold, twice the wait, 160 s at most");
                 }
-                frames += 100; MiscAdapt(g, 21, frames);
-                Eq(48, SmoothCells(), "t = 21: 10 s after the shrink, grows back");
+                for (int s = 0; s < 300; s++) MiscAdaptSecond(g, ref t, ref f, 100);
+                Eq(48, SmoothCells(), "good for minutes: back to 48");
+                MiscAdaptSecond(g, ref t, ref f, 50);
+                Eq(10.0, adaptWait, "a growth that held a minute brings the wait back to 10 s");
             }
         }
 
@@ -1042,13 +1187,13 @@ static partial class TNPlus
                 MiscAdapt(g, 11, 58);
                 Eq(48, SmoothCells(), "58 fps = target - 2: kept");
                 MiscAdapt(g, 12, 58 + 57);
-                Eq(40, SmoothCells(), "57 fps: shrinks");
+                Eq(47, SmoothCells(), "57 fps: shrinks");
                 MiscAdaptOn(); adaptCells = 24;
                 int frames = 0; MiscAdapt(g, 10, frames);
                 for (int t = 11; t <= 14; t++) { frames += 77; MiscAdapt(g, t, frames); }
                 Eq(24, SmoothCells(), "77 fps (x 0.8 = 61.6, not above 62): never good enough to grow");
                 for (int t = 15; t <= 17; t++) { frames += 78; MiscAdapt(g, t, frames); }
-                Eq(32, SmoothCells(), "78 fps (x 0.8 = 62.4): grows after 3 s");
+                Eq(25, SmoothCells(), "78 fps (x 0.8 = 62.4): grows after 3 s");
             }
         }
 
@@ -1061,7 +1206,7 @@ static partial class TNPlus
                 MiscAdapt(g, 11, 40);
                 Eq(48, SmoothCells(), "terrain_fps = 30: 40 fps is enough");
                 MiscAdapt(g, 12, 40 + 27);
-                Eq(40, SmoothCells(), "27 fps < 28: shrinks");
+                Eq(47, SmoothCells(), "27 fps < 28: shrinks");
             }
         }
 
@@ -1073,19 +1218,21 @@ static partial class TNPlus
                 MiscAdapt(g, 10, 0);
                 MiscAdapt(g, 10.9, 0);              // under 1 s: neither measured nor restarted
                 MiscAdapt(g, 11, 50);
-                Eq(40, SmoothCells(), "50 frames over the second since t = 10");
+                Eq(47, SmoothCells(), "50 frames over the second since t = 10");
 
                 MiscAdaptOn();
                 MiscAdapt(g, 10, 0);
                 MiscAdapt(g, 13.5, 50);             // 3.5 s later (loading, alt-tab): the window starts again
                 Eq(48, SmoothCells(), "a gap over 3 s is not measured");
                 MiscAdapt(g, 14.5, 100);
-                Eq(40, SmoothCells(), "measured from the restart");
+                Eq(47, SmoothCells(), "measured from the restart");
+                MiscAdapt(g, 18, 100);
+                Eq(47, SmoothCells(), "another gap: what the last second asked for is forgotten");
 
                 MiscAdaptOn();
                 MiscAdapt(g, 10, 0);
                 MiscAdapt(g, 13, 150);
-                Eq(40, SmoothCells(), "exactly 3 s: measured (50 fps)");
+                Eq(47, SmoothCells(), "exactly 3 s: measured (50 fps)");
             }
         }
 
@@ -1100,7 +1247,9 @@ static partial class TNPlus
                 MiscAdapt(g, 16, 20);
                 Eq(48, SmoothCells(), "0 fps: kept");
                 MiscAdapt(g, 17, 20 + 5);
-                Eq(40, SmoothCells(), "5 fps: a real (slow) frame rate, shrinks");
+                Eq(47, SmoothCells(), "5 fps: a real (slow) frame rate, shrinks");
+                MiscAdapt(g, 18, 25);
+                Eq(47, SmoothCells(), "paused again: it stops there");
             }
         }
 
@@ -1117,7 +1266,7 @@ static partial class TNPlus
                 MiscAdapt(g, 14, 302); MiscAdapt(g, 15, 402);
                 Eq(24, SmoothCells(), "2 good seconds since the pause");
                 MiscAdapt(g, 16, 502);
-                Eq(32, SmoothCells(), "the 3rd good second after the pause");
+                Eq(25, SmoothCells(), "the 3rd good second after the pause");
             }
         }
 
@@ -1140,7 +1289,7 @@ static partial class TNPlus
                 }
                 MiscAdaptOn();
                 MiscAdapt(g, 10, 0); MiscAdapt(g, 11, 20);
-                Eq(40, adaptCells, "everything there: adapting");
+                Eq(47, adaptCells, "everything there: adapting");
             }
         }
 
@@ -1152,11 +1301,11 @@ static partial class TNPlus
                 MiscRings(g, aTerrain);
                 MiscAdapt(g, 10, 0);
                 MiscAdapt(g, 11, 50);
-                Eq(40, SmoothCells(), "shrunk to 40");
+                Eq(47, SmoothCells(), "shrunk to 47");
                 uint r = aTerrain + 0x5C;
                 Eq((short)4, g.GetShort(r + 9), "ring 0 keeps the game's end");
-                Eq((short)40, g.GetShort(r + 12 + 9), "ring 1 (smooth polygons) ends at the new 40 cells");
-                Eq((short)40, g.GetShort(r + 24 + 7), "ring 2 starts there");
+                Eq((short)47, g.GetShort(r + 12 + 9), "ring 1 (smooth polygons) ends at the new 47 cells");
+                Eq((short)47, g.GetShort(r + 24 + 7), "ring 2 starts there");
                 int[] ends = DETAIL_RINGS[2];
                 for (int k = 0; k < 4; k++) Eq((short)ends[k], g.GetShort(r + 12 * (uint)(k + 2) + 9), "ring " + (k + 2) + ": SHARPER's end");
                 for (int k = 0; k < 3; k++) Eq((short)ends[k], g.GetShort(aTerrain + 0x30 + 2 * (uint)k), "ring distance " + k);

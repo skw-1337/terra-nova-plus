@@ -1,6 +1,7 @@
 // Terra Nova Plus tests - the patch data, without the game: hex, pieces and their sizes, hooks and the caves they reach,
 // the HD payloads, the generated SHA-256s, and the map of the free area (also with TN+'s own writers run on fake memory).
 using System;
+using System.Reflection;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
@@ -12,7 +13,7 @@ static partial class TNPlus
         // ================================================================== kit (Data*)
         // Language indexes: TNPlus.cs's own tables and HdPayloadFr / HdPayloadEn go French (0) then English (1); the tables
         // printed by tools/*.py (TurretFix, DescramblerFix, AshfordFix, FillerFix, NativeFixes, IrFix, IrInPlace, AffineFix,
-        // ViewFix, SpanInPlace) and SMOKE_AT go English then French (Data_Tables_GeneratedOnesAreEnglishFirst). Each writer
+        // ViewFix, SpanInPlace) and SmokeCloud go English then French (Data_Tables_GeneratedOnesAreEnglishFirst). Each writer
         // only loops over its own table, so the two orders never meet in TN+; DataKit.GenOf maps one to the other here.
         static class DataKit
         {
@@ -134,6 +135,9 @@ static partial class TNPlus
                 m.Add(new Area("FOV", "true 16:9 scale", TRUE_B, TRUE_B_CODE[lang].Length / 2));
                 m.Add(new Area("FOV", "true 16:9 data", 0x469400, 8));
                 m.Add(new Area("Zoom", "cave", ZOOMFIX_CAVE, 12));
+                m.Add(new Area("Fades", "cave", RETRACE_CAVE, RETRACE_CODE.Length / 2)); m.Add(new Area("Fades", "cave, end", RETRACE_END, RETRACE_CODE2.Length / 2));
+                m.Add(new Area("Ground", "outline stub", GroundFast.Stub, 12)); m.Add(new Area("Ground", "outline pointer", GroundFast.Ptr, 4));
+                for (int r = 0; r < 2; r++) { m.Add(new Area("Ground", "walk stub " + r, GroundFast.WalkStub[r], 11)); m.Add(new Area("Ground", "walk pointer " + r, GroundFast.WalkPtr[r], 4)); }
                 foreach (string[] c in EDGE_CAVES[lang]) m.Add(new Area("Edge", "cave " + c[0], Convert.ToUInt32(c[0], 16), c[1].Length / 2));
                 m.Add(new Area("Edge", "data", 0x469410, 0x469A00 - 0x469410));
                 m.Add(new Area("Keys", "data", KB_DATA, (int)(KB_DATA_END - KB_DATA)));
@@ -170,6 +174,8 @@ static partial class TNPlus
                 b.Add(new Blob("FOV", "true 16:9 set-up", TRUE_A, Hex(TRUE_A_CODE[lang])));
                 b.Add(new Blob("FOV", "true 16:9 scale", TRUE_B, Hex(TRUE_B_CODE[lang])));
                 foreach (string[] c in EDGE_CAVES[lang]) b.Add(new Blob("Edge", "cave " + c[0], Convert.ToUInt32(c[0], 16), Hex(c[1])));
+                b.Add(new Blob("Fades", "cave", RETRACE_CAVE, Hex(RETRACE_CODE))); b.Add(new Blob("Fades", "cave, end", RETRACE_END, Hex(RETRACE_CODE2)));
+                b.Add(new Blob("Fades", "hook", RETRACE_AT[g][2], Hex(RETRACE_NEW[g][2])));
                 b.Add(new Blob("Keys", "code", KB_CODE, Hex(KB_CODE_HEX)));
                 b.Add(new Blob("Keys", "sweep", KB_SWEEP, Hex(KB_SWEEP_HEX)));
                 return b;
@@ -186,9 +192,6 @@ static partial class TNPlus
                     Use(lang, v);
                     for (int i = 0; i < HdPayload.PatchAt.Length; i++) w.Add(new Area("HD", VARIANT[v] + " patch " + i, HdPayload.PatchAt[i], HdPayload.PatchOld[i].Length));
                 }
-                // the question boxes: written by the game at its first HD picture (Data_HdPayload_MissionBoxes)
-                w.Add(new Area("HD boxes", "wait of the main loop", BoxWait(lang), 11));
-                w.Add(new Area("HD boxes", "end of its turn", BoxWait(lang) + 11, 5));
                 w.Add(new Area("FOV", "hook", FOV_HOOK[lang], 7));
                 w.Add(new Area("FOV", "scale hook", WIDE_HOOK_B[lang], 5));
                 w.Add(new Area("FOV", "ratio hook", WIDE_HOOK_C[lang], 5));
@@ -201,11 +204,15 @@ static partial class TNPlus
                 w.Add(new Area("PhysFix", "landing", LANDFIX_AT[lang], LANDFIX_OLD.Length));
                 w.Add(new Area("PhysFix", "idle chance", IDLEFIX_AT[0], IDLEFIX_OLD.Length));
                 w.Add(new Area("PhysFix", "idle turn", IDLEFIX2_AT[0], IDLEFIX2_OLD.Length));
+                w.Add(new Area("Jets", "ground kicks", JETS_AT[0], JETS_OLD.Length));
+                w.Add(new Area("Jets", "after a kick", JETS2_AT[0], JETS2_OLD.Length));
                 w.Add(new Area("UiFix", "span walk", UIFIX_AT[lang], UIFIX_OLD.Length));
+                w.Add(new Area("Fades", "wait for the screen", RETRACE_AT[g][2], RETRACE_OLD[g][2].Length / 2));
                 for (int i = 0; i < 3; i++) w.Add(new Area("Smooth", "buffer " + i, SMOOTH_AT[lang][i], SMOOTH_OLD[i].Length));
                 foreach (CodePatch p in OBJ_PATCHES) w.Add(new Area("ObjDist", "patch", lang == 0 ? p.Fr : p.En, (lang == 0 ? p.Old : p.OldEn).Length / 2));
                 w.Add(new Area("ObjDist", "range table", OBJ_TABLE[lang], 9 * 128));
-                w.Add(new Area("Smoke", "record 11", SMOKE_AT[g][0], SMOKE_REC_OLD.Length / 2));
+                for (int i = 0; i < SmokeCloud.At[g].Length; i++) w.Add(new Area("Smoke", "piece " + i, SmokeCloud.At[g][i], SmokeCloud.New[g][i].Length / 2));
+                for (int i = 0; i < SmokeCloud.SiteAt[g].Length; i++) w.Add(new Area("Smoke", "call " + i, SmokeCloud.SiteAt[g][i], 5));
                 for (int i = TurretFix.Zones; i < TurretFix.At[g].Length; i++) w.Add(new Area("Turret", "hook " + i, TurretFix.At[g][i], TurretFix.Old[g][i].Length / 2));
                 for (int i = DescramblerFix.Zones; i < DescramblerFix.At[g].Length; i++) w.Add(new Area("Descrambler", "hook " + i, DescramblerFix.At[g][i], DescramblerFix.Old[g][i].Length / 2));
                 w.Add(new Area("Ashford", "hook", AshfordFix.At[g][2], AshfordFix.Old[g][2].Length / 2));
@@ -213,7 +220,10 @@ static partial class TNPlus
                 w.Add(new Area("Sky", "in place", NativeFixes.SkyAt[g][0], NativeFixes.SkyOld[g][0].Length / 2));
                 w.Add(new Area("Drone", "in place", NativeFixes.DroneAt[g][0], NativeFixes.DroneOld[g][0].Length / 2));
                 w.Add(new Area("Sound", "in place", NativeFixes.SoundAt[g][0], NativeFixes.SoundOld[g][0].Length / 2));
+                for (int i = 0; i < 2; i++) w.Add(new Area("Pause", "in place " + i, NativeFixes.PauseAt[g][i], NativeFixes.PauseOld[g][i].Length / 2));
+                for (int i = 0; i < 3; i++) w.Add(new Area("Clock", "in place " + i, NativeFixes.ClockAt[g][i], NativeFixes.ClockOld[g][i].Length / 2));
                 w.Add(new Area("SkyPictures", "in place", SkyPictures.At[g][0], SkyPictures.Old[g][0].Length / 2));
+                for (int i = 0; i < 3; i++) w.Add(new Area("Column", "in place " + i, ColumnFix.At[g][i], ColumnFix.Old[g][i].Length / 2));
                 w.Add(new Area("IR", "span entry", IrFix.SiteSpan[g], 6));
                 w.Add(new Area("IR", "affine entry", IrFix.SiteAffine[g], 6));
                 for (int e = 0; e < IrInPlace.At[g].Length; e++) w.Add(new Area("IrInPlace", "entry " + e, IrInPlace.At[g][e], IrInPlace.Size[g][e]));
@@ -271,6 +281,7 @@ static partial class TNPlus
                 SetInt(d, HdPayload.Smoothing - HdPayload.Data, 0);
                 SetInt(d, HdPayload.HudFilter - HdPayload.Data, 0);
                 if (HdPayload.HudStretch != 0) SetInt(d, HdPayload.HudStretch - HdPayload.Data, OptWideHud ? 1 : 0);
+                if (HdPayload.Unseen != 0) SetInt(d, HdPayload.Unseen - HdPayload.Data, 0x4E550000 + (OptUnseen == 0 ? 0 : 64));
                 return d;
             }
             // every area written holds what was written there, and no other byte of the free area is set
@@ -301,7 +312,7 @@ static partial class TNPlus
                 foreach (string[] c in EDGE_CAVES[l]) add("EDGE_CAVES " + c[0] + L, c[1]);
                 foreach (string[] h in EDGE_HOOKS[l]) { add("EDGE_HOOKS " + h[0] + " old" + L, h[1]); add("EDGE_HOOKS " + h[0] + " new" + L, h[2]); }
             }
-            add("EDGE_SINTAB", EDGE_SINTAB); add("SMOKE_REC_OLD", SMOKE_REC_OLD); add("SMOKE_REC_NEW", SMOKE_REC_NEW);
+            add("EDGE_SINTAB", EDGE_SINTAB);
             foreach (CodePatch p in OBJ_PATCHES)
             {
                 add("OBJ_PATCHES " + DataKit.X(p.Fr) + " Old", p.Old); add("OBJ_PATCHES " + DataKit.X(p.Fr) + " OldEn", p.OldEn);
@@ -341,8 +352,12 @@ static partial class TNPlus
             add("FillerFix.Old", FillerFix.Old); add("FillerFix.New", FillerFix.New);
             add("NativeFixes.SkyOld", NativeFixes.SkyOld); add("NativeFixes.SkyNew", NativeFixes.SkyNew);
             add("NativeFixes.DroneOld", NativeFixes.DroneOld); add("NativeFixes.DroneNew", NativeFixes.DroneNew);
+            add("NativeFixes.SoundOld", NativeFixes.SoundOld); add("NativeFixes.SoundNew", NativeFixes.SoundNew);
+            add("NativeFixes.PauseOld", NativeFixes.PauseOld); add("NativeFixes.PauseNew", NativeFixes.PauseNew);
+            add("NativeFixes.ClockOld", NativeFixes.ClockOld); add("NativeFixes.ClockNew", NativeFixes.ClockNew);
             add("SkyPictures.Old", SkyPictures.Old); add("SkyPictures.New", SkyPictures.New);
-            add("SMOKE_OLD", SMOKE_OLD); add("SMOKE_NEW", SMOKE_NEW);
+            add("ColumnFix.Old", ColumnFix.Old); add("ColumnFix.New", ColumnFix.New);
+            add("SmokeCloud.New", SmokeCloud.New); add("SmokeCloud.Off", SmokeCloud.Off); add("SmokeCloud.SiteOld", SmokeCloud.SiteOld); add("SmokeCloud.SiteNew", SmokeCloud.SiteNew);
             add("IrFix stubs and entries", new string[][] { IrFix.OldSpan, IrFix.OldAffine, IrFix.NewSpan, IrFix.NewAffine, IrFix.CodeStubSpan, IrFix.CodeStubAffine });
             add("ViewFix.Old", ViewFix.Old); add("ViewFix.CodeStub", ViewFix.CodeStub); add("ViewFix.New", new string[][] { ViewFix.New });
             foreach (KeyValuePair<string, string> e in all)
@@ -620,10 +635,10 @@ static partial class TNPlus
         // ================================================================== the cave pieces (TryPieces tables)
         [Test] static void Data_Pieces_ShapesPerLanguage()
         {
-            string[] names = { "TurretFix", "DescramblerFix", "AshfordFix", "FillerFix", "NativeFixes.Sky", "NativeFixes.Drone", "NativeFixes.Sound", "SMOKE", "SkyPictures" };
-            uint[][][] ats = { TurretFix.At, DescramblerFix.At, AshfordFix.At, FillerFix.At, NativeFixes.SkyAt, NativeFixes.DroneAt, NativeFixes.SoundAt, SMOKE_AT, SkyPictures.At };
-            string[][][] olds = { TurretFix.Old, DescramblerFix.Old, AshfordFix.Old, FillerFix.Old, NativeFixes.SkyOld, NativeFixes.DroneOld, NativeFixes.SoundOld, SMOKE_OLD, SkyPictures.Old };
-            string[][][] news = { TurretFix.New, DescramblerFix.New, AshfordFix.New, FillerFix.New, NativeFixes.SkyNew, NativeFixes.DroneNew, NativeFixes.SoundNew, SMOKE_NEW, SkyPictures.New };
+            string[] names = { "TurretFix", "DescramblerFix", "AshfordFix", "FillerFix", "NativeFixes.Sky", "NativeFixes.Drone", "NativeFixes.Sound", "NativeFixes.Pause", "NativeFixes.Clock", "SkyPictures", "ColumnFix" };
+            uint[][][] ats = { TurretFix.At, DescramblerFix.At, AshfordFix.At, FillerFix.At, NativeFixes.SkyAt, NativeFixes.DroneAt, NativeFixes.SoundAt, NativeFixes.PauseAt, NativeFixes.ClockAt, SkyPictures.At, ColumnFix.At };
+            string[][][] olds = { TurretFix.Old, DescramblerFix.Old, AshfordFix.Old, FillerFix.Old, NativeFixes.SkyOld, NativeFixes.DroneOld, NativeFixes.SoundOld, NativeFixes.PauseOld, NativeFixes.ClockOld, SkyPictures.Old, ColumnFix.Old };
+            string[][][] news = { TurretFix.New, DescramblerFix.New, AshfordFix.New, FillerFix.New, NativeFixes.SkyNew, NativeFixes.DroneNew, NativeFixes.SoundNew, NativeFixes.PauseNew, NativeFixes.ClockNew, SkyPictures.New, ColumnFix.New };
             for (int t = 0; t < names.Length; t++)
             {
                 Eq(2, ats[t].Length, names[t] + ": two executables");
@@ -655,10 +670,10 @@ static partial class TNPlus
         // expected empty (Old = zeros), the game code as the game has it
         [Test] static void Data_Pieces_FreeAreaFirstThenHooks()
         {
-            string[] names = { "TurretFix", "DescramblerFix", "AshfordFix", "FillerFix", "NativeFixes.Sky", "NativeFixes.Drone", "NativeFixes.Sound", "SMOKE", "SkyPictures" };
-            uint[][][] ats = { TurretFix.At, DescramblerFix.At, AshfordFix.At, FillerFix.At, NativeFixes.SkyAt, NativeFixes.DroneAt, NativeFixes.SoundAt, SMOKE_AT, SkyPictures.At };
-            string[][][] olds = { TurretFix.Old, DescramblerFix.Old, AshfordFix.Old, FillerFix.Old, NativeFixes.SkyOld, NativeFixes.DroneOld, NativeFixes.SoundOld, SMOKE_OLD, SkyPictures.Old };
-            int[] zones = { TurretFix.Zones, DescramblerFix.Zones, 2, 1, 0, 0, 0, 0, 0 };   // Ashford: code and text; Filler: the pixel loop
+            string[] names = { "TurretFix", "DescramblerFix", "AshfordFix", "FillerFix", "NativeFixes.Sky", "NativeFixes.Drone", "NativeFixes.Sound", "NativeFixes.Pause", "NativeFixes.Clock", "SkyPictures", "ColumnFix" };
+            uint[][][] ats = { TurretFix.At, DescramblerFix.At, AshfordFix.At, FillerFix.At, NativeFixes.SkyAt, NativeFixes.DroneAt, NativeFixes.SoundAt, NativeFixes.PauseAt, NativeFixes.ClockAt, SkyPictures.At, ColumnFix.At };
+            string[][][] olds = { TurretFix.Old, DescramblerFix.Old, AshfordFix.Old, FillerFix.Old, NativeFixes.SkyOld, NativeFixes.DroneOld, NativeFixes.SoundOld, NativeFixes.PauseOld, NativeFixes.ClockOld, SkyPictures.Old, ColumnFix.Old };
+            int[] zones = { TurretFix.Zones, DescramblerFix.Zones, 2, 1, 0, 0, 0, 0, 0, 0, 0 };   // Ashford: code and text; Filler: the pixel loop
             for (int t = 0; t < names.Length; t++)
                 for (int l = 0; l < 2; l++)
                     for (int i = 0; i < ats[t][l].Length; i++)
@@ -795,6 +810,7 @@ static partial class TNPlus
             Func<uint[], int> d = a => (int)a[1] - (int)a[0];            // generated: [1] - [0] = French - English
             Eq(engine, d(new[] { NativeFixes.SkyAt[0][0], NativeFixes.SkyAt[1][0] }), "NativeFixes.SkyAt");
             Eq(engine, d(new[] { SkyPictures.At[0][0], SkyPictures.At[1][0] }), "SkyPictures.At");
+            for (int i = 0; i < 3; i++) Eq(engine, d(new[] { ColumnFix.At[0][i], ColumnFix.At[1][i] }), "ColumnFix.At, place " + i);
             Eq(engine, d(new[] { ViewFix.Site[0][2], ViewFix.Site[1][2] }), "ViewFix.Site routine 2");
             Eq(ui, d(new[] { TurretFix.At[0][4], TurretFix.At[1][4] }), "TurretFix hook 4");
             // (AshfordFix: its texts say it, Data_Ashford_TextsAndTheirLanguage)
@@ -804,35 +820,304 @@ static partial class TNPlus
             Eq(late, d(AffineFix.Old), "AffineFix.Old");
             Eq(late, d(new[] { IrInPlace.At[0][0], IrInPlace.At[1][0] }), "IrInPlace.At");
             Eq(late, d(new[] { SpanInPlace.At[0][0], SpanInPlace.At[1][0] }), "SpanInPlace.At");
-            Eq(data, d(new[] { SMOKE_AT[0][0], SMOKE_AT[1][0] }), "SMOKE_AT");
+            Eq(data, d(new[] { SmokeCloud.At[0][CODE + 1], SmokeCloud.At[1][CODE + 1] }), "SmokeCloud record"); Eq(data, d(SmokeCloud.Holes), "SmokeCloud holes"); Eq(engine, d(new[] { SmokeCloud.At[0][0], SmokeCloud.At[1][0] }), "SmokeCloud engine code"); Eq(late, d(new[] { SmokeCloud.At[0][1], SmokeCloud.At[1][1] }), "SmokeCloud drawer");
         }
 
-        // record 11 of the particle type table (EN 0x35C390, FR 0x35C3B0, 0x44 bytes a type), changed as its comment says
-        [Test] static void Data_Smoke_RecordAsDescribed()
+        // thick_smoke: a record of its own (number 1) in the particle type table (EN 0x35C390, FR 0x35C3B0, 0x44 bytes a type)
+        const int CODE = 20;                            // pieces of code of SmokeCloud; then the behaviour, the record, the switch and the two effects
+        [Test] static void Data_Smoke_PiecesAsDescribed()
         {
-            Eq(0x35C390u, SMOKE_AT[0][0] - 11 * 0x44, "English table");
-            Eq(0x35C3B0u, SMOKE_AT[1][0] - 11 * 0x44, "French table");
-            byte[] o = Hex(SMOKE_REC_OLD), n = Hex(SMOKE_REC_NEW);
-            Eq(0x44, o.Length, "a record"); Eq(0x44, n.Length, "a record");
-            int[] changed = { 0, 10, 11, 16 };
-            int[] was = { 192, 50, 120, 60 }, now = { 256, 100, 200, 70 };   // particles, life from, life up to, % back
-            for (int i = 0; i < 17; i++)
+            string zero = Sha256(new byte[8]), game = Sha256(new byte[] { 0x0B });
+            for (int l = 0; l < 2; l++)
             {
-                int k = Array.IndexOf(changed, i), a = BitConverter.ToInt32(o, 4 * i), b = BitConverter.ToInt32(n, 4 * i);
-                if (k >= 0) { Eq(was[k], a, "old dword " + i); Eq(now[k], b, "new dword " + i); }
-                else Eq(a, b, "dword " + i + " unchanged");
+                uint low = l == 0 ? 0u : 0x20u;
+                Eq(CODE + 5, SmokeCloud.At[l].Length, "pieces"); Eq(CODE + 5, SmokeCloud.Sha[l].Length, "Sha"); Eq(CODE + 5, SmokeCloud.New[l].Length, "New");
+                Eq(3, SmokeCloud.Switches, "switches"); Eq(3, SmokeCloud.Off[l].Length, "Off");
+                Eq(0x35C390u + 0x44 + low, SmokeCloud.At[l][CODE + 1], "record 1"); Eq(0x44 * 2, SmokeCloud.New[l][CODE + 1].Length, "a record");
+                Eq(0x35C290u + 9 * 8 + low, SmokeCloud.At[l][CODE], "behaviour 9"); Eq(zero, SmokeCloud.Sha[l][CODE], "behaviour 9: empty in the game");
+                Eq(0x35BAA8u + 7 + low, SmokeCloud.At[l][CODE + 3], "first effect of the grenade"); Eq(0x35BC84u + 7 + low, SmokeCloud.At[l][CODE + 4], "second one");
+                for (int i = CODE + 3; i < CODE + 5; i++) { Eq(game, SmokeCloud.Sha[l][i], "record 11 in the game"); Eq("01", SmokeCloud.New[l][i], "ours"); }
+                for (int i = 0; i < 3; i++) Eq(SmokeCloud.Sha[l][CODE + 2 + i], Sha256(Hex(SmokeCloud.Off[l][i])), "off = what the game had, switch " + i);
+                // the routines nothing calls: ours must fit in them
+                int[] room = { 795, 1624, 150, 734, 432, 447, 442, 432, 448, 960, 408, 428, 409, 512, 488, 1141, 456, 4400, 1434, 960 };
+                for (int i = 0; i < room.Length; i++) Ok(SmokeCloud.New[l][i].Length / 2 <= room[i], "code " + i + " in its room");
+                // it begins by leaving when a cloud has no particle: a full pool can make one, and the drawer divides by their number
+                Ok(SmokeCloud.New[l][0].StartsWith("85DB7501C3E9"), "nothing drawn, nothing divided for an empty cloud");
+                byte[] r = Hex(SmokeCloud.New[l][CODE + 1]); Func<int, int> d = k => BitConverter.ToInt32(r, 4 * k);
+                Eq(256, d(0), "particles: four clouds at once in the game's 1024"); Eq(8, d(2), "kind 8: the smoke that stops shots and looks"); Eq(1, d(3), "drawn by our routine");
+                Eq(9, d(5), "behaviour 9"); Ok(d(10) >= 0 && d(11) <= 255 && d(10) < d(11), "lives in a byte"); Ok(d(6) <= 127 && d(8) <= 127, "speeds in a byte");
             }
-            for (int l = 0; l < 2; l++) { Eq(SMOKE_REC_OLD, SMOKE_OLD[l][0], "SMOKE_OLD[" + l + "]"); Eq(SMOKE_REC_NEW, SMOKE_NEW[l][0], "SMOKE_NEW[" + l + "]"); }
+            Eq(SmokeCloud.New[0][CODE], SmokeCloud.New[1][CODE], "one behaviour"); Eq(SmokeCloud.New[0][CODE + 1], SmokeCloud.New[1][CODE + 1], "one record");
+            // the open holes change at each shot: in the engine's records 5 and 6, which no effect names, never beside code that runs
+            for (int l = 0; l < 2; l++)
+            {
+                Eq(0x35C390u + 5 * 0x44 + (l == 0 ? 0u : 0x20u), SmokeCloud.Holes[l], "the holes");
+                for (int i = 0; i < CODE; i++) Ok(SmokeCloud.At[l][i] >> 12 != SmokeCloud.Holes[l] >> 12 && (SmokeCloud.At[l][i] + (uint)SmokeCloud.New[l][i].Length / 2 - 1) >> 12 != SmokeCloud.Holes[l] >> 12, "code " + i + " on another page");
+            }
+        }
+
+        // The parts of the game's program that nothing ever reaches, English then French: { from, bytes }. Found by
+        // tools/free_rooms.py, which follows the two original programs from their entry point: run it before taking another
+        // place. (Two places looked free and were not: the game's main() calls them, and the game stopped at its start.)
+        static readonly uint[][][] NEVER_RUN = {
+            new[] { new uint[] { 0x248179, 419 }, new uint[] { 0x269837, 513 }, new uint[] { 0x295F50, 2264 }, new uint[] { 0x2C55FE, 706 }, new uint[] { 0x2F1DB3, 845 }, new uint[] { 0x2F459C, 1141 },
+                    new uint[] { 0x2FEFBE, 1026 }, new uint[] { 0x30E188, 1664 }, new uint[] { 0x30F5FE, 554 }, new uint[] { 0x32ACFB, 489 }, new uint[] { 0x33733F, 7665 }, new uint[] { 0x34B95F, 2321 } },
+            new[] { new uint[] { 0x248179, 419 }, new uint[] { 0x269847, 513 }, new uint[] { 0x295F40, 2264 }, new uint[] { 0x2C568E, 706 }, new uint[] { 0x2F1FA3, 845 }, new uint[] { 0x2F478C, 1141 },
+                    new uint[] { 0x2FF24E, 1026 }, new uint[] { 0x30E408, 1664 }, new uint[] { 0x30F87E, 554 }, new uint[] { 0x32AF7B, 489 }, new uint[] { 0x3375BF, 7665 }, new uint[] { 0x34BBDF, 2321 } } };
+
+        [Test] static void Data_Smoke_PlacesAreFree()
+        {
+            for (int l = 0; l < 2; l++)
+                for (int i = 0; i < CODE; i++)
+                {
+                    uint a = SmokeCloud.At[l][i], b = a + (uint)SmokeCloud.New[l][i].Length / 2, d = l == 0 ? 0u : 0x10u; bool ok = false;
+                    // the first piece and the third take the place of a routine on purpose: the engine's lines, and what only they call
+                    if (i == 0) ok = a == 0x2A538C - d && b <= 0x2A56A7 - d;
+                    else if (i == 2) ok = a == 0x2A5BF4 - d && b <= 0x2A5C8A - d;
+                    else foreach (uint[] f in NEVER_RUN[l]) if (a >= f[0] && b <= f[0] + f[1]) ok = true;
+                    Ok(ok, "smoke piece " + i + " at " + DataKit.X(a) + ": a place the game never runs");
+                    for (int j = 0; j < i; j++) No(DataKit.Overlap(a, b, SmokeCloud.At[l][j], SmokeCloud.At[l][j] + (uint)SmokeCloud.New[l][j].Length / 2), "smoke pieces " + j + " and " + i + " apart");
+                }
+        }
+
+        // both can be on at once: the smoke must not sit where another option writes (the wide menus have the end of the last
+        // page of the code, the same place in both games, past the end of the French code but not of what the page holds)
+        [Test] static void Data_Smoke_NobodyElseWritesThere()
+        {
+            Type[] all = typeof(SmokeCloud).Assembly.GetTypes(); int seen = 0;
+            BindingFlags any = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+            for (int l = 0; l < 2; l++)
+                for (int i = 0; i < SmokeCloud.At[l].Length; i++)
+                {
+                    uint a = SmokeCloud.At[l][i], b = a + (uint)SmokeCloud.New[l][i].Length / 2; string w = "smoke piece " + i + " at " + DataKit.X(a);
+                    No(DataKit.Overlap(a, b, MenuWide.Code, MenuWide.Code + (uint)MenuWide.CodeHex[l].Length / 2), w + ": the wide menus");
+                    foreach (Type t in all)
+                    {
+                        FieldInfo fa = t.GetField("At", any), fn = t.GetField("New", any);
+                        if (t == typeof(SmokeCloud) || fa == null || fn == null) continue;
+                        uint[][] at = fa.GetValue(null) as uint[][]; string[][] nw = fn.GetValue(null) as string[][];
+                        if (at == null || nw == null || at.Length != 2 || nw.Length != 2) continue;
+                        seen++;
+                        for (int j = 0; j < at[l].Length && j < nw[l].Length; j++) No(DataKit.Overlap(a, b, at[l][j], at[l][j] + (uint)nw[l][j].Length / 2), w + ": " + t.Name + " piece " + j);
+                    }
+                }
+            Ok(seen > 0, "other tables looked at");
+        }
+
+        // what the cloud stops, the holes, the pool: a routine that takes over the engine's random numbers (the switch points
+        // at it), and the nine calls it rewrites, each one to a routine of ours
+        [Test] static void Data_Smoke_CoverPiecesAgree()
+        {
+            Func<uint, string, uint> to = (at, hex) => { byte[] b = Hex(hex); Eq(5, b.Length, "a call"); Eq(0xE8, (int)b[0], "a call"); return (uint)(at + 5 + BitConverter.ToInt32(b, 1)); };
+            uint[][] was = { new uint[] { 0x2DA678, 0x2A5914, 0x28BEFC, 0x2A6134, 0x2A420C, 0x2B1DCC, 0x2B1F24, 0x2B1BC0, 0x2DDD70 }, new uint[] { 0x2DA7C8, 0x2A5904, 0x28BEFC, 0x2A6124, 0x2A41FC, 0x2B1DBC, 0x2B1F14, 0x2B1BB0, 0x2DDEC0 } };       // ray, ask, debris, new effect, the engine's cut, the walk over the ground (two ways), one cell of it, the chance of a particle to begin again
+            uint[] dice = { 0x2DDDA4, 0x2DDEF4 };
+            for (int l = 0; l < 2; l++)
+            {
+                uint at = SmokeCloud.At[l][3], end = at + (uint)SmokeCloud.New[l][3].Length / 2;
+                Eq(l == 0 ? 0x295FB0u : 0x295FA0u, at, "the cover"); Ok(end <= (l == 0 ? 0x29628Eu : 0x29627Eu), "in the routines nothing calls");
+                Eq(0x35C278u + (l == 0 ? 0u : 0x20u), SmokeCloud.At[l][CODE + 2], "the switch");
+                Eq(at, BitConverter.ToUInt32(Hex(SmokeCloud.New[l][CODE + 2]), 0), "on: ours"); Eq(dice[l], BitConverter.ToUInt32(Hex(SmokeCloud.Off[l][0]), 0), "off: the game's");
+                Eq(9, SmokeCloud.SiteAt[l].Length, "calls");
+                uint pend = SmokeCloud.Holes[l] + 11 * 12;            // (above 0xFFFF only while a walk of ours goes on: with the option off, one cell is the game's)
+                for (int i = 0; i < 9; i++)
+                {
+                    Eq(was[l][i], to(SmokeCloud.SiteAt[l][i], SmokeCloud.SiteOld[l][i]), "the game's own, call " + i);
+                    uint t = to(SmokeCloud.SiteAt[l][i], SmokeCloud.SiteNew[l][i]); int p = 0;
+                    while (p < CODE && !(t >= SmokeCloud.At[l][p] && t < SmokeCloud.At[l][p] + (uint)SmokeCloud.New[l][p].Length / 2)) p++;
+                    Ok(p < CODE, "ours, call " + i); byte[] c = Hex(SmokeCloud.New[l][p]);
+                    // all begin by looking at the switch: cmp dword [switch], ours (the cell at what the walk leaves; the last one at
+                    // whose particle it is: a cloud of ours ends in time with the option turned off too, the others' are left alone)
+                    if (i == 8) Eq("81F9" + BitConverter.ToString(BitConverter.GetBytes(SmokeCloud.At[l][CODE + 1])).Replace("-", "") + "75", BitConverter.ToString(c, (int)(t - SmokeCloud.At[l][p]), 7).Replace("-", ""), "our record only");
+                    else Eq("813D" + BitConverter.ToString(BitConverter.GetBytes(i == 7 ? pend : SmokeCloud.At[l][CODE + 2])).Replace("-", "") + (i == 7 ? "FFFF0000" : SmokeCloud.New[l][CODE + 2]), BitConverter.ToString(c, (int)(t - SmokeCloud.At[l][p]), 10).Replace("-", ""), "the switch first");
+                    // and what `roll` writes there is this very call
+                    Ok(SmokeCloud.New[l][3].Contains("C705" + BitConverter.ToString(BitConverter.GetBytes(SmokeCloud.SiteAt[l][i] + 1)).Replace("-", "") + SmokeCloud.SiteNew[l][i].Substring(2)), "written by the game, call " + i);
+                }
+            }
+        }
+
+        // a cloud has an end: thick for about 15 s, nothing left to see at about 26 s, and one routine says how much is left of it,
+        // to the drawer and to the ray: what is seen through and what is let through cannot part
+        [Test] static void Data_Smoke_HasAnEnd()
+        {
+            for (int l = 0; l < 2; l++)
+            {
+                // sub eax, edx; jg; xor eax, eax; cmp eax, (gone - thick); jge; eax = eax ^ 3 * k >> 12; edx = what eax was * j + eax; eax = eax * 2; ret; both = 4096; ret
+                byte[] room = Hex(SmokeCloud.New[l][19]); string h = SmokeCloud.New[l][19]; int p = h.IndexOf("29D07F0231C083F8"); Ok(p > 20 && p % 2 == 0, "the fading"); p /= 2;
+                Eq("89C20FAFC00FAFC26BC0", h.Substring(2 * (p + 11), 20), "to the power 3 for the eye"); Eq("C1E80C6BD2", h.Substring(2 * (p + 22), 10), "and a straight line"); Eq("01C201C0C366B8001089C2C3", h.Substring(2 * (p + 28), 24), "with half of it for the looks; or whole");
+                int gone = room[p - 2], fading = room[p + 8]; uint fade = SmokeCloud.At[l][19] + (uint)p - 8;
+                Eq(0xE8, (int)room[p - 8], "how old it is, first"); Eq(0x6A, (int)room[p - 3], "less than this"); Eq(0x58, (int)room[p - 1], "less than this");
+                double thick = (gone - fading) * .256, end = gone * .256;
+                Ok(thick >= 13 && thick <= 17, "whole until then, and it is some seconds before the eye finds it thinner: " + thick); Ok(end >= 25 && end <= 30, "gone at 25 to 30 s: " + end);
+                int f1 = fading - 1, eye = 2 * (f1 * f1 * f1 * room[p + 21] >> 12), looks = f1 * room[p + 27] + eye / 2;
+                Ok(eye <= 4096 && eye > 3600, "no jump where it begins: " + eye); Ok(looks <= 4096 && looks > 3600, "nor for the looks: " + looks);
+                List<int> who = new List<int>();
+                for (int j = 0; j < CODE; j++)
+                {
+                    byte[] b = Hex(SmokeCloud.New[l][j]);
+                    for (int k = 0; k + 5 <= b.Length; k++) if (b[k] == 0xE8 && (uint)(SmokeCloud.At[l][j] + k + 5 + BitConverter.ToInt32(b, k + 1)) == fade) who.Add(j);
+                }
+                Eq("1,3", string.Join(",", who.ToArray()), "who asks: the drawer and the ray");
+                // no particle begins again near the end, and those that are left (a byte of 32 ms each) do not last much longer than it
+                byte[] a = Hex(SmokeCloud.New[l][13]); int q = SmokeCloud.New[l][13].IndexOf("81F9") / 2; int s = SmokeCloud.New[l][13].IndexOf("83FA", 2 * q) / 2; Ok(q > 0 && s > q, "the end of a particle");
+                int stay = a[s + 2]; Ok(stay < gone && stay > gone - fading, "until then they begin again");
+                Ok(stay * .256 + BitConverter.ToInt32(Hex(SmokeCloud.New[l][CODE + 1]), 44) * .032 < 30, "nothing left at 30 s");
+            }
+        }
+
+        // a hole is made by a shot that flies, never by a look nor by the shot an enemy only tries in its head before it fires:
+        // those have no force, and the ray asks for it, where the game's caster keeps it, before it does anything else
+        [Test] static void Data_Smoke_OnlyARealShotMakesAHole()
+        {
+            const string force = "8B8170FBFFFF" + "8B00" + "8945D8" + "85C0";       // eax = [[record - 0x490]]; [ebp - 0x28] = eax; test eax, eax
+            for (int l = 0; l < 2; l++)
+            {
+                string h = SmokeCloud.New[l][3]; int p = h.IndexOf(force);
+                Ok(p > 0 && p % 2 == 0 && h.IndexOf(force, p + 2) < 0, "the ray asks for the shot's force, once");
+                byte[] c = Hex(h); int i = (p + force.Length) / 2; uint at = SmokeCloud.At[l][3];
+                Eq(0x74, (int)c[i], "none: on to the smoke's answer (jz)"); Eq(0xE8, (int)c[i + 2], "some: first the game's own ray, for the whole step (call)");
+                Eq(i + 7, i + 2 + (sbyte)c[i + 1], "none: past that call only");
+                // the holes' own routine, and who goes there: nothing in the ray itself, that is before the force is known
+                uint punch = SmokeCloud.At[l][7]; int calls = 0;
+                for (int j = 0; j < CODE; j++)
+                {
+                    byte[] b = Hex(SmokeCloud.New[l][j]);
+                    for (int k = 0; k + 5 <= b.Length; k++)
+                        if ((b[k] == 0xE8 || b[k] == 0xE9) && (uint)(SmokeCloud.At[l][j] + k + 5 + BitConverter.ToInt32(b, k + 1)) == punch) { calls++; Ok(j != 3, "the ray makes no hole by itself"); }
+                }
+                Eq(3, calls, "who makes a hole: a shot going in, a shot coming out, an explosion");
+            }
+        }
+
+        // thick_smoke, the mix of colours: the block TN+ fills is laid out as the drawer reads it (tools/smoke_cloud.py: BLOCK)
+        [Test] static void Data_Smoke_BlendTables()
+        {
+            byte[] pal = new byte[768], map = new byte[256]; Random r = new Random(7); r.NextBytes(pal);
+            for (int i = 0; i < 16; i++) for (int k = 0; k < 3; k++) pal[(29 + i) * 3 + k] = (byte)(239 - 15 * i);
+            for (int i = 0; i < 256; i++) map[i] = (byte)(i * 7 % 232);
+            foreach (byte[] ir in new[] { null, map })
+            {
+                byte[] b = SmokeBlend.Make(pal, ir); Eq(SmokeBlend.Size, b.Length, "size"); int N = SmokeBlend.N, T = SmokeBlend.T;
+                for (int i = 0; i < N; i++) Eq(0, (int)b[i], "the header is not its own");
+                for (int i = SmokeBlend.Scratch; i < T; i++) Eq(0, (int)b[i], "nothing taken by a hole yet");
+                bool low = true, same = true, solid = true;
+                for (int l = 0; l < 18; l++) for (int g = 0; g < 31; g++) for (int c = 0; c < 256; c++)
+                {
+                    int at = T + l * 0x4000 + g * 513 + 2 * c; byte p = b[at], q = b[at + 1];
+                    if (l == 0) same &= p == c && q == c; else low &= p > 0 && p < 232 && q > 0 && q < 232;
+                    if (l >= 16) solid &= p == b[at - 2 * c] && q == b[at - 2 * c + 1];
+                    same &= b[at + SmokeBlend.Swap] == q && b[at + SmokeBlend.Swap + 1] == p;
+                }
+                Ok(low, "never a colour that the game changes while it runs"); Ok(same, "no smoke: what is behind; the second table: the two colours the other way round"); Ok(solid, "all smoke: nothing of what is behind");
+                // the drawer adds these to the address of a row: from any level it uses them at, it must stay in the table
+                bool f = true;
+                for (int s = 0; s < 63; s++) for (int k = 0; k < 64; k++)
+                {
+                    int sum = 0; for (int i = 0; i < 8; i++) { sum += BitConverter.ToInt32(b, SmokeBlend.F + s * 2048 + k * 32 + i * 4); int lv = sum >= SmokeBlend.Swap - 8 * 0x4000 ? sum - SmokeBlend.Swap : sum; f &= lv >= -7 * 0x4000 && lv <= 8 * 0x4000 + 2 * 513; }
+                }
+                Ok(f, "the noise of an even veil");
+                for (int i = 0; i < 1280; i++) { int n = BitConverter.ToInt32(b, N + i * 16); f &= (n & 0xFFFF) < 1024 && n >> 16 >= 0 && n >> 16 < 256; }
+                Ok(f, "the noise of an edge: less than a level, less than a grey");
+            }
+            Eq(0x80000000u | 0u, SmokeBlend.StampOf(new byte[768], false), "never 0"); Ok(SmokeBlend.StampOf(pal, true) != SmokeBlend.StampOf(pal, false), "infrared has its own");
+            for (int l = 0; l < 2; l++)
+            {
+                // its address: a word of its own, in the place of behaviour 10 (no record names it), not the one that says which cloud waits (the end of record 6: the two were one word once)
+                Eq(0x35C290u + 10 * 8 + (l == 0 ? 0u : 0x20u), SmokeCloud.Blend[l], "behaviour 10"); No(DataKit.Overlap(SmokeCloud.Blend[l], SmokeCloud.Blend[l] + 4, SmokeCloud.Holes[l], SmokeCloud.Holes[l] + 136), "not in the holes, nor in the walk's word after them");
+                for (int i = 0; i < SmokeCloud.At[l].Length; i++) No(DataKit.Overlap(SmokeCloud.Blend[l], SmokeCloud.Blend[l] + 4, SmokeCloud.At[l][i], SmokeCloud.At[l][i] + (uint)SmokeCloud.New[l][i].Length / 2), "nor under piece " + i);
+                string all = string.Join("", SmokeCloud.New[l]); Ok(all.Contains(BitConverter.ToString(BitConverter.GetBytes(SmokeCloud.Blend[l])).Replace("-", "")), "the drawer keeps it there");
+            }
+        }
+
+        // a pale pink and a pale green have the very colour of orange behind smoke for a mean: seen from inside, the sky was full of grains of both
+        [Test] static void Data_Smoke_NoGrainsOfAnotherColour()
+        {
+            byte[] pal = new byte[768]; Action<int, int, int, int> c = (i, r, g, b) => { pal[3 * i] = (byte)r; pal[3 * i + 1] = (byte)g; pal[3 * i + 2] = (byte)b; };
+            for (int i = 0; i < 16; i++) c(29 + i, 239 - 15 * i, 239 - 15 * i, 239 - 15 * i);
+            c(100, 240, 190, 130); c(101, 222, 157, 167); c(102, 182, 197, 127);
+            byte[] t = SmokeBlend.Make(pal, null); bool own = true, grey = false;
+            for (int l = 1; l < 16; l++) for (int k = 0; k < 2; k++) { byte p = t[SmokeBlend.T + l * 0x4000 + 10 * 513 + 2 * 100 + k]; own &= p != 101 && p != 102; grey |= p >= 29 && p <= 44; }
+            Ok(own, "orange behind smoke: orange and grey, no pink, no green"); Ok(grey, "and it does turn grey");
+        }
+
+        // the game's own way to ask for memory stops it with a message when there is none, and lends the map's buffer between two missions: never through it.
+        // The one between it and the C library's malloc throws every picture the game keeps out, in the middle of a drawing: not that one either
+        [Test] static void Data_Smoke_AsksMemoryQuietly()
+        {
+            string[] loud = { "A4F43500", "4CF53500" }; uint[] quiet = { 0x2DF631, 0x2DF781 }, purges = { 0x2FCD80, 0x2FD010 };
+            for (int l = 0; l < 2; l++)
+            {
+                No(string.Join("", SmokeCloud.New[l]).Contains("FF15" + loud[l]), "the game's allocator that complains, language " + l);
+                int asks = 0, bad = 0;
+                for (int i = 0; i < SmokeCloud.At[l].Length; i++)
+                {
+                    byte[] b = Hex(SmokeCloud.New[l][i]);
+                    for (int p = 0; p + 5 <= b.Length; p++)
+                    {
+                        if (b[p] != 0xE8) continue;
+                        uint to = unchecked((uint)(SmokeCloud.At[l][i] + p + 5 + BitConverter.ToInt32(b, p + 1)));
+                        if (to == quiet[l]) asks++;
+                        if (to == purges[l]) bad++;
+                    }
+                }
+                Eq(1, asks, "one request, to malloc itself, language " + l); Eq(0, bad, "none to the one that throws the game's pictures out, language " + l);
+            }
+        }
+
+        // what TN+ does with that block while the game runs, on a memory of our own
+        [Test] static void Data_Smoke_BlendFollowsTheColours()
+        {
+            byte[] m = new byte[0x500000]; Func<uint, int, byte[]> read = (a, n) => { byte[] b = new byte[n]; Array.Copy(m, (int)a, b, 0, n); return b; };
+            Action<uint, byte[]> put = (a, b) => Array.Copy(b, 0, m, (int)a, b.Length); Action<uint, uint> w = (a, v) => put(a, BitConverter.GetBytes(v));
+            Func<uint, uint> u = a => BitConverter.ToUInt32(m, (int)a); int ms = 0;
+            Func<int, uint, bool> wait = (l, at) => { for (int i = 0; i < 400; i++) { SmokeBlend.Look(read, put, l, ms += 50); byte[] p = read(l == 0 ? 0x44AE90u : 0x44AF40u, 768); if (u(at + 4) == SmokeBlend.StampOf(p, u(at + 8) == 1)) return true; System.Threading.Thread.Sleep(10); } return false; };
+            for (int l = 0; l < 2; l++)
+            {
+                uint d = l == 0 ? 0u : 0xB0u, var = SmokeCloud.Blend[l], at = 0x201000; Array.Clear(m, 0, m.Length); SmokeBlend.Forget(); Random r = new Random(l); byte[] pal = new byte[768]; r.NextBytes(pal); put(0x44AE90 + d, pal);
+                w(0x44B1A0 + d, 0x5000); w(0x5024, 0x6000); for (uint i = 0; i < 256; i++) m[0x6000 + i] = (byte)(i ^ 1); w(0x446AE8 + d, 12345);
+                byte[] before = (byte[])m.Clone(); for (int i = 0; i < 5; i++) SmokeBlend.Look(read, put, l, ms += 50); Ok(Same(before, m), "no cloud yet: nothing written");
+                w(var, 1); before = (byte[])m.Clone(); for (int i = 0; i < 5; i++) SmokeBlend.Look(read, put, l, ms += 50); Ok(Same(before, m), "no room in the game: nothing written");
+                w(var, 0x200010); for (uint i = 0x200010; i < 0x2D0000; i++) m[i] = 0xCC; w(at + 4, 0); w(at + 8, 0);
+                Ok(wait(l, at), "the first table"); Eq(12345u, u(at + 16), "we are alive"); Eq(0xCC, (int)m[at + SmokeBlend.Size], "not a byte after it"); Eq(0xCC, (int)m[at - 1], "nor before");
+                Eq(0, (int)m[at + SmokeBlend.Scratch], "the drawer's part: empty"); m[at + SmokeBlend.Scratch + 5] = 77;
+                r.NextBytes(pal); put(0x44AE90 + d, pal); Ok(wait(l, at), "other colours"); Eq(77, (int)m[at + SmokeBlend.Scratch + 5], "the drawer's part is left alone while it draws");
+                byte[] day = read(at + SmokeBlend.T, 0x90000); w(at + 8, 1); ms += 1000; Ok(wait(l, at), "infrared"); No(Same(day, read(at + SmokeBlend.T, 0x90000)), "its own table");
+                w(at + 8, 0); ms += 1000; SmokeBlend.Look(read, put, l, ms += 50); Ok(Same(day, read(at + SmokeBlend.T, 0x90000)), "and back at once, the table was kept");
+            }
+            SmokeBlend.Forget();
+        }
+        static bool Same(byte[] a, byte[] b) { if (a.Length != b.Length) return false; for (int i = 0; i < a.Length; i++) if (a[i] != b[i]) return false; return true; }
+
+        // the two games' own files: the places above hold the bytes TrySmoke expects
+        [Test] static void Data_Smoke_InBothGames()
+        {
+            string[] exe = { "EN.EXE", "FR_CD.EXE" };
+            byte[] smoke = Bytes("C0000000200000000800000000000000080000000800000040000000100000002800000004000000320000007800000000000000FD000000FD000000000000003C000000");
+            for (int l = 0; l < 2; l++)
+            {
+                byte[] f = GameExe(exe[l]); int at = -1, n = 0;
+                for (int i = 0; i + smoke.Length <= f.Length; i++)
+                {
+                    int k = 0; while (k < smoke.Length && f[i + k] == smoke[k]) k++;
+                    if (k == smoke.Length) { at = i; n++; }
+                }
+                Eq(1, n, exe[l] + ": record 11 (smoke), once");
+                foreach (int i in new[] { CODE, CODE + 1, CODE + 3, CODE + 4 })      // (the code and the switch hold addresses: the file has them before the game is loaded)
+                {
+                    byte[] b = new byte[SmokeCloud.New[l][i].Length / 2];
+                    Array.Copy(f, at + (int)(SmokeCloud.At[l][i] - (SmokeCloud.At[l][CODE + 1] + 10 * 0x44)), b, 0, b.Length);
+                    Eq(SmokeCloud.Sha[l][i], Sha256(b), exe[l] + ": piece " + i);
+                }
+            }
         }
 
         // ================================================================== TNPlus.cs's in-place fixes
         [Test] static void Data_Fixes_LengthsAndPlaces()
         {
-            string[] names = { "HITFIX", "PHYSFIX", "PHYSFIX2", "LANDFIX", "IDLEFIX", "IDLEFIX2", "UIFIX" };
-            uint[][] ats = { HITFIX_AT, PHYSFIX_AT, PHYSFIX2_AT, LANDFIX_AT, IDLEFIX_AT, IDLEFIX2_AT, UIFIX_AT };
-            byte[][] olds = { HITFIX_OLD, PHYSFIX_OLD, PHYSFIX2_OLD, LANDFIX_OLD, IDLEFIX_OLD, IDLEFIX2_OLD, UIFIX_OLD };
-            byte[][] news = { HITFIX_NEW, PHYSFIX_NEW, PHYSFIX2_NEW, LANDFIX_NEW, IDLEFIX_NEW, IDLEFIX2_NEW, UIFIX_NEW };
-            int[] places = { 2, 2, 2, 2, 1, 1, 2 };                       // the idle fixes: same place in both executables
+            string[] names = { "HITFIX", "PHYSFIX", "PHYSFIX2", "LANDFIX", "IDLEFIX", "IDLEFIX2", "UIFIX", "JETS", "JETS2" };
+            uint[][] ats = { HITFIX_AT, PHYSFIX_AT, PHYSFIX2_AT, LANDFIX_AT, IDLEFIX_AT, IDLEFIX2_AT, UIFIX_AT, JETS_AT, JETS2_AT };
+            byte[][] olds = { HITFIX_OLD, PHYSFIX_OLD, PHYSFIX2_OLD, LANDFIX_OLD, IDLEFIX_OLD, IDLEFIX2_OLD, UIFIX_OLD, JETS_OLD, JETS2_OLD };
+            byte[][] news = { HITFIX_NEW, PHYSFIX_NEW, PHYSFIX2_NEW, LANDFIX_NEW, IDLEFIX_NEW, IDLEFIX2_NEW, UIFIX_NEW, JetsNew(JETS_1996), Jets2New(JETS_1996) };
+            int[] places = { 2, 2, 2, 2, 1, 1, 2, 1, 1 };                    // the idle fixes, the jets: same place in both executables
             for (int t = 0; t < names.Length; t++)
             {
                 Eq(places[t], ats[t].Length, names[t] + ": places");
@@ -840,6 +1125,10 @@ static partial class TNPlus
                 No(Same(olds[t], news[t]), names[t] + ": New changes something");
                 if (ats[t].Length == 2) No(ats[t][0] == ats[t][1], names[t] + ": two places");
             }
+            // with the jets by the clock a step of 4 ms (262 of 65536 a second) waits, one of 8 ms is played: 150 units / its length must fit
+            int least = BitConverter.ToInt32(PHYSFIX2_JETS, 2);
+            Ok(least >= 262 && least < 524, "PHYSFIX2_JETS"); Ok(150L * 65536 / (least + 1) < 32768, "the kick fits"); No(150L * 65536 / 262 < 32768, "and would not in 4 ms");
+            Eq(PHYSFIX2_OLD.Length, PHYSFIX2_JETS.Length, "PHYSFIX2_JETS: length"); EqBytes(Slice(PHYSFIX2_OLD, 0, 2), Slice(PHYSFIX2_JETS, 0, 2), "PHYSFIX2_JETS: the same compare");
             // SMOOTH_*: 3 immediates per executable, 4 bytes each; OBJ_PATCHES: Old / OldEn / New the same length
             Eq(2, SMOOTH_AT.Length, "SMOOTH_AT"); Eq(3, SMOOTH_OLD.Length, "SMOOTH_OLD"); Eq(3, SMOOTH_NEW.Length, "SMOOTH_NEW");
             for (int i = 0; i < 3; i++) { Eq(4, SMOOTH_OLD[i].Length, "SMOOTH_OLD " + i); Eq(4, SMOOTH_NEW[i].Length, "SMOOTH_NEW " + i); for (int l = 0; l < 2; l++) Eq(3, SMOOTH_AT[l].Length, "SMOOTH_AT[" + l + "]"); }
@@ -1161,6 +1450,44 @@ static partial class TNPlus
             }
         }
 
+        // the merge of the edge cells (0x46A7B0): the list's own cells are moved once, from the far end, with no second list and no
+        // call for each cell; it ends before the next cave and leaves the direction flag as it found it
+        [Test] static void Data_Edge_MergeMovesTheListInPlace()
+        {
+            for (int l = 0; l < 2; l++)
+            {
+                byte[] c = null;
+                foreach (string[] x in EDGE_CAVES[l]) if (x[0] == "0x46A7B0") c = Hex(x[1]);
+                string L = DataKit.LANG[l];
+                Ok(c != null && c.Length <= 0x46A9C0 - 0x46A7B0, L + ": the merge ends before the next cave");
+                string h = BitConverter.ToString(c).Replace("-", "");
+                int std = h.IndexOf("FDF3A5FC");
+                Ok(std > 0 && std % 2 == 0 && h.IndexOf("FDF3A5FC", std + 1) < 0, L + ": one move downwards, 'std / rep movsd / cld'");
+                No(DataKit.Refs(c).Contains(EDGE_MODE), L + ": nothing left of the test mode");
+                foreach (uint r in new uint[] { 0x4694EC, 0x4694F8 }) No(DataKit.Refs(c).Contains(r), L + ": the second list's words are gone (" + DataKit.X(r) + ")");
+            }
+        }
+
+        // the plain fill, a group of the 1280x720 speed fixes only: one 'rep stosd', written at the first 3D picture
+        [Test] static void Data_HdPayload_PlainFill()
+        {
+            for (int e = 0; e < 2; e++)
+            {
+                DataKit.Use(1 - e, 2);
+                string w = DataKit.Of(1 - e, 2);
+                uint at = e == 0 ? 0x2F0EB7u : 0x2F10A7u;
+                Eq("plain fill", HdPayload.SpeedNames[HdPayload.SpeedNames.Length - 1], w + ": the last group");
+                byte[] a = BitConverter.GetBytes(at), d = HdPayload.DataInit, made = null; int n = 0;
+                for (int i = 0x1800; i + 6 < d.Length; i++)
+                    if (d[i] == a[0] && d[i + 1] == a[1] && d[i + 2] == a[2] && d[i + 3] == a[3] && (d[i + 5] & 2) != 0) { n++; made = Slice(d, i + 6 + d[i + 4], d[i + 4]); }
+                Eq(1, n, w + ": one record at " + DataKit.X(at));
+                Ok(made.Length <= 107, w + ": inside the game's routine");
+                string h = BitConverter.ToString(made).Replace("-", "");
+                Ok(h.StartsWith("E3") && h.Contains("F3AB") && h.EndsWith("C3"), w + ": one 'rep stosd', nothing done for a count of 0");
+                for (int i = 0; i < HdPayload.PatchAt.Length; i++) No(DataKit.Overlap(HdPayload.PatchAt[i], HdPayload.PatchAt[i] + (uint)HdPayload.PatchNew[i].Length, at, at + 107), w + ": not written from the menu too");
+            }
+        }
+
         // ================================================================== game keys
         [Test] static void Data_Keys_DataLayout()
         {
@@ -1220,9 +1547,75 @@ static partial class TNPlus
                         object[] have = { HdPayload.Zone, HdPayload.End, HdPayload.PoolBase, HdPayload.Code, HdPayload.Data, HdPayload.PoolVar, HdPayload.PoolMax, HdPayload.XCode, HdPayload.Frames, HdPayload.Smoothing, HdPayload.HudFilter, HdPayload.HudStretch, HdPayload.FpsValue, HdPayload.SpeedDone, HdPayload.SvPtr, HdPayload.CodeBytes, HdPayload.DataInit, HdPayload.PatchAt, HdPayload.PatchOld, HdPayload.PatchNew, HdPayload.SvCode, HdPayload.English };
                         for (int i = 0; i < names.Length; i++)
                             Ok(Equals(want[i], have[i]), DataKit.Of(l, v) + (h == 1 ? " (asked with hd720 but no 16:9)" : "") + ": " + names[i] + " expected " + Show(want[i]) + ", got " + Show(have[i]));
-                        Eq(v == 2 ? 18 : 0, HdPayload.SpeedNames.Length, DataKit.Of(l, v) + ": speed fix names");
+                        Eq(v == 2 ? 17 : 0, HdPayload.SpeedNames.Length, DataKit.Of(l, v) + ": speed fix names");
                     }
                 }
+        }
+
+        // the walk over the far hills (tools/hills_fast.py), 1280x720 only: four routines written over the game's own, last in the
+        // list, then the calls to them; the French game's are the English one's 16 bytes lower
+        [Test] static void Data_HdPayload_FarHills()
+        {
+            uint[] at = { 0x2AC19C, 0x2B4428, 0x2B4724, 0x2B4A70, 0x2B4F5F, 0x2B4FBB, 0x2B4FC4 };
+            int[] size = { 413, 353, 92, 1050, 5, 5, 5 };
+            byte[][] english = null;
+            for (int l = 1; l >= 0; l--)
+            {
+                for (int v = 0; v < 2; v++) { DataKit.Use(l, v); Eq(HdPayload.PatchAt.Length, HdPayload.PatchSpeed, DataKit.Of(l, v) + ": none"); }
+                DataKit.Use(l, 2);
+                string w = DataKit.Of(l, 2);
+                int f = HdPayload.PatchSpeed;
+                Eq(at.Length + 1, HdPayload.PatchAt.Length - f, w + ": pieces, and the sprites' code after them");
+                for (int i = 0; i < at.Length; i++)
+                {
+                    Eq(at[i] - (l == 0 ? 0x10u : 0u), HdPayload.PatchAt[f + i], w + ": place " + i);
+                    Eq(size[i], HdPayload.PatchNew[f + i].Length, w + ": size " + i);
+                    if (i >= 4) { Eq(0xE8, (int)HdPayload.PatchOld[f + i][0], w + ": a call"); Eq(0xE8, (int)HdPayload.PatchNew[f + i][0], w + ": still a call"); continue; }
+                    // the game's routines begin by saving registers and end by returning
+                    Ok(HdPayload.PatchOld[f + i][0] >= 0x50 && HdPayload.PatchOld[f + i][0] < 0x58, w + ": the game's routine begins there");
+                    if (english != null)                            // the same code but for addresses
+                    {
+                        int differ = 0; byte[] a = english[i], b = HdPayload.PatchNew[f + i];
+                        for (int k = 0; k < a.Length; k++) if (a[k] != b[k]) differ++;
+                        Ok(differ > 0 && differ < a.Length / 3, w + ": same code as the English one but for addresses, " + differ + " bytes differ");
+                    }
+                }
+                english = new byte[4][];
+                for (int i = 0; i < 4; i++) english[i] = HdPayload.PatchNew[f + i];
+            }
+        }
+
+        // trees, soldiers and sprites (tools/sprite_fast.py), 1280x720 only: two loops in a routine of the game nothing calls, laid
+        // with the far hills; the game itself lays the two jumps to them (group 'sprites'), once it has seen that they are there
+        [Test] static void Data_HdPayload_Sprites()
+        {
+            for (int l = 0; l < 2; l++)
+            {
+                DataKit.Use(l, 2);
+                string w = DataKit.Of(l, 2); uint d = l == 1 ? 0u : 0x280u;
+                int last = HdPayload.PatchAt.Length - 1;
+                Eq(0x318AB0u + d, HdPayload.PatchAt[last], w + ": where the code goes");
+                byte[] code = HdPayload.PatchNew[last];
+                Eq(912, code.Length, w + ": its size");
+                Eq("sprites", HdPayload.SpeedNames[15], w + ": the group before the last");
+                Eq(0u, HdPayload.SpeedOptional >> 15 & 1, w + ": said when it is refused");
+                // its records in the table (tools/speed_fix.py): address, length, kind, bytes there, bytes put there
+                uint[] loops = { 0x318AB0u + d, 0x318C70u + d }, jumps = { 0x32E98Au + d, 0x3316E2u + d };
+                byte[] t = HdPayload.DataInit; int at = -1, found = 0;
+                byte[] first = DataKit.Cat(BitConverter.GetBytes(loops[0]), new byte[] { 8, 1 });
+                for (int i = 0; i + first.Length < t.Length; i++) { int k = 0; while (k < first.Length && t[i + k] == first[k]) k++; if (k == first.Length) { at = i; found++; } }
+                Eq(1, found, w + ": the group is in the table once");
+                for (int i = 0; i < 2; i++, at += 14)
+                {
+                    Eq(loops[i], BitConverter.ToUInt32(t, at), w + ": looks for loop " + i); Eq(8, (int)t[at + 4], w + ": eight bytes"); Eq(1, (int)t[at + 5], w + ": only looked at");
+                    for (int k = 0; k < 8; k++) Eq(code[(int)(loops[i] - loops[0]) + k], t[at + 6 + k], w + ": loop " + i + " begins like that");
+                }
+                for (int i = 0; i < 2; i++, at += 16)
+                {
+                    Eq(jumps[i], BitConverter.ToUInt32(t, at), w + ": jump " + i); Eq(5, (int)t[at + 4], w + ": five bytes"); Eq(3, (int)t[at + 5], w + ": looked at, then written");
+                    Eq(0xE9, (int)t[at + 11], w + ": a jump"); Eq(loops[i], unchecked(jumps[i] + 5 + BitConverter.ToUInt32(t, at + 12)), w + ": to loop " + i);
+                }
+            }
         }
 
         [Test] static void Data_HdPayload_PatchShapes()
@@ -1278,8 +1671,10 @@ static partial class TNPlus
                     Eq(l == 1 ? HdPayloadEn.PoolMax : HdPayloadFr.PoolMax, HdPayload.PoolMax, w + ": PoolMax");
                     Eq(l == 1 ? HdPayloadEn.DriverMode : HdPayloadFr.DriverMode, HdPayload.DriverMode, w + ": DriverMode");
                     // the variables TN+ reads or writes are in the data TryHdInject puts there
-                    string[] vn = { "Smoothing", "HudFilter", "Frames", "Valid", "HdWidth", "HdHeight", "HudStretch", "XCode", "FpsValue", "SpeedDone", "SpeedOn", "SpeedBad", "SvPtr", "SvOn" };
-                    uint[] vv = { HdPayload.Smoothing, HdPayload.HudFilter, HdPayload.Frames, HdPayload.Valid, HdPayload.HdWidth, HdPayload.HdHeight, HdPayload.HudStretch, HdPayload.XCode, HdPayload.FpsValue, HdPayload.SpeedDone, HdPayload.SpeedOn, HdPayload.SpeedBad, HdPayload.SvPtr, HdPayload.SvOn };
+                    string[] vn = { "Smoothing", "HudFilter", "Frames", "Valid", "HdWidth", "HdHeight", "HudStretch", "XCode", "FpsValue", "SpeedDone", "SpeedOn", "SpeedBad", "SvPtr", "SvOn", "SpeedList", "Until", "Unseen" };
+                    uint[] vv = { HdPayload.Smoothing, HdPayload.HudFilter, HdPayload.Frames, HdPayload.Valid, HdPayload.HdWidth, HdPayload.HdHeight, HdPayload.HudStretch, HdPayload.XCode, HdPayload.FpsValue, HdPayload.SpeedDone, HdPayload.SpeedOn, HdPayload.SpeedBad, HdPayload.SvPtr, HdPayload.SvOn, HdPayload.SpeedList, HdPayload.Until, HdPayload.Unseen };
+                    Eq(v == 1, HdPayload.Unseen != 0 && HdPayload.Until != 0, w + ": Terra Nova Uplink's words only in 848x480");
+                    if (v == 1) Eq("466268 46626C", HdPayload.Until.ToString("X") + " " + HdPayload.Unseen.ToString("X"), w + ": where Uplink's bridge looks for them");
                     for (int i = 0; i < vv.Length; i++)
                     {
                         if (vv[i] == 0) continue;
@@ -1308,6 +1703,12 @@ static partial class TNPlus
                         byte[] b = HdPayload.PatchNew[i];
                         if (b.Length < 5 || (b[0] != 0xE8 && b[0] != 0xE9)) continue;
                         uint to = DataKit.Rel(HdPayload.PatchAt[i], b, 0);
+                        if (i >= HdPayload.PatchSpeed)              // the far hills: from one of their pieces to another
+                        {
+                            bool own = false;
+                            for (int j = HdPayload.PatchSpeed; j < HdPayload.PatchAt.Length; j++) own |= to >= HdPayload.PatchAt[j] && to < HdPayload.PatchAt[j] + (uint)HdPayload.PatchNew[j].Length;
+                            Ok(own, DataKit.Of(l, v) + " patch " + i + " -> " + DataKit.X(to) + ": into the far hills' own code"); continue;
+                        }
                         Ok(to >= HdPayload.Code && to < HdPayload.Code + (uint)HdPayload.CodeBytes.Length, DataKit.Of(l, v) + " patch " + i + " -> " + DataKit.X(to) + ": into the HD code");
                         calls++;
                     }
@@ -1599,10 +2000,10 @@ static partial class TNPlus
         // memory that is not the game's (an empty one)
         [Test] static void Data_Run_TryPiecesAppliesEachTable()
         {
-            string[] names = { "TurretFix", "DescramblerFix", "AshfordFix", "FillerFix", "Sky", "Drone", "Sound", "Smoke", "SkyPictures" };
-            uint[][][] ats = { TurretFix.At, DescramblerFix.At, AshfordFix.At, FillerFix.At, NativeFixes.SkyAt, NativeFixes.DroneAt, NativeFixes.SoundAt, SMOKE_AT, SkyPictures.At };
-            string[][][] olds = { TurretFix.Old, DescramblerFix.Old, AshfordFix.Old, FillerFix.Old, NativeFixes.SkyOld, NativeFixes.DroneOld, NativeFixes.SoundOld, SMOKE_OLD, SkyPictures.Old };
-            string[][][] news = { TurretFix.New, DescramblerFix.New, AshfordFix.New, FillerFix.New, NativeFixes.SkyNew, NativeFixes.DroneNew, NativeFixes.SoundNew, SMOKE_NEW, SkyPictures.New };
+            string[] names = { "TurretFix", "DescramblerFix", "AshfordFix", "FillerFix", "Sky", "Drone", "Sound", "Pause", "Clock", "SkyPictures", "Column" };
+            uint[][][] ats = { TurretFix.At, DescramblerFix.At, AshfordFix.At, FillerFix.At, NativeFixes.SkyAt, NativeFixes.DroneAt, NativeFixes.SoundAt, NativeFixes.PauseAt, NativeFixes.ClockAt, SkyPictures.At, ColumnFix.At };
+            string[][][] olds = { TurretFix.Old, DescramblerFix.Old, AshfordFix.Old, FillerFix.Old, NativeFixes.SkyOld, NativeFixes.DroneOld, NativeFixes.SoundOld, NativeFixes.PauseOld, NativeFixes.ClockOld, SkyPictures.Old, ColumnFix.Old };
+            string[][][] news = { TurretFix.New, DescramblerFix.New, AshfordFix.New, FillerFix.New, NativeFixes.SkyNew, NativeFixes.DroneNew, NativeFixes.SoundNew, NativeFixes.PauseNew, NativeFixes.ClockNew, SkyPictures.New, ColumnFix.New };
             using (FakeGame m = new FakeGame())
                 for (int t = 0; t < names.Length; t++)
                 {

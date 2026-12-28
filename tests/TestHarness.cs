@@ -127,7 +127,7 @@ static partial class TNPlus
                 Console.SetOut(console); Console.SetError(console);   // what the tool prints (Say...), shown on a failure
                 MethodInfo m = typeof(Tests).GetMethod(name, BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
                 Exception error = null;
-                try { m.Invoke(null, null); }
+                try { StandIns(); m.Invoke(null, null); }
                 catch (TargetInvocationException e) { error = e.InnerException ?? e; }
                 catch (Exception e) { error = e; }
                 finally { if (fake != null) fake.Dispose(); }

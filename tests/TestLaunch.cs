@@ -19,8 +19,10 @@ static partial class TNPlus
             internal const string SHARP = "[sdl]\r\noutput = opengl\r\n[render]\r\nglshader = sharp\r\n";
             internal const string MID = "[mouse]\r\nmouse_middle_release = false\r\n";
             internal const string MIXER = "mixer sb reverse /noshow\r\n";
-            // a made-up edition: its DOSBox config (Steam's cycles), its launch file, the game's TN.CFG
-            internal const string EDITION = "[sdl]\r\nfullscreen = true\r\n[cpu]\r\ncpu_cycles = 115000\r\n";
+            // a made-up edition: its DOSBox config (Steam's cycles), its launch file, the game's TN.CFG. Its screen rate is the
+            // player's own, so no SCREEN section with it (the Launch_Screen tests have their own configs)
+            internal const string EDITION = "[sdl]\r\nfullscreen = true\r\n[dosbox]\r\ndos_rate = 72\r\n[cpu]\r\ncpu_cycles = 115000\r\n";
+            internal const string SCREEN = "[dosbox]\r\ndos_rate = 210\r\nvga_render_per_scanline = false\r\n[sdl]\r\npresentation_mode = vfr\r\n";
             internal const string STOCK = "[autoexec]\r\n# Lines in this section will be run at startup.\r\n@echo off\r\n" +
                 "mount C \"..\"\r\nC:\r\ncd TNOVA\r\ncall TN.BAT\r\nexit\r\n";
             internal const string TNCFG = "digi_num 7\r\ndigi_io 544\r\nmidi_num 3\r\nmidi_io 544\r\n";
@@ -501,6 +503,53 @@ static partial class TNPlus
             PutFile(Path.Combine(db, "dosbox_terranova_windows.conf"), "[cpu]\r\ncycles = 3000\r\n");
             said = LaunchKit.Said(() => CpuSection(db));
             Has(said, "(the game's own config says ?;", "the old cycles setting is not cpu_cycles");
+        }
+
+        // ---------------------------------------------------------------- DOSBox's screen
+        [Test] static void Launch_Screen_ThreeTurnsForOne()
+        {
+            // the lines of the GOG and Steam editions
+            string stock = "[sdl]\r\nhost_rate           = auto\r\nvsync               = auto\r\nvsync_skip          = 0\r\npresentation_mode   = auto\r\n" +
+                "[dosbox]\r\n#             dos_rate = 50\r\ndos_rate                    = default\r\n[cpu]\r\ncpu_cycles = 1800000\r\n";
+            string db = LaunchKit.Game(stock, LaunchKit.STOCK);
+            WriteLaunchConf(db, 0);
+            Eq(LaunchKit.CPU + LaunchKit.SCREEN + LaunchKit.SHARP + LaunchKit.STOCK, File.ReadAllText(LaunchKit.ConfPath), "the edition's own config");
+            Ok(quickScreen, "the fades have to wait for three turns");
+            Eq(3, SCREEN_TURNS, "210 / 70");
+            foreach (string own in new[] { stock.Replace("vsync               = auto", "vsync = off"), "[cpu]\r\ncpu_cycles = 1800000\r\n", stock.Replace("\r\n", "\n") })
+            {
+                PutFile(Path.Combine(db, "dosbox_terranova_windows.conf"), own);
+                Eq(LaunchKit.SCREEN, ScreenSection(db, 0), own); Ok(quickScreen, own);
+            }
+            foreach (string[] own in new[] { new[] { "= default", "= 60" }, new[] { "= default", "= host" }, new[] { "mode   = auto", "mode = cfr" },
+                new[] { "vsync               = auto", "vsync = on" }, new[] { "vsync               = auto", "vsync = Adaptive" } })
+            {
+                No(stock == stock.Replace(own[0], own[1]), own[1]);
+                PutFile(Path.Combine(db, "dosbox_terranova_windows.conf"), stock.Replace(own[0], own[1]));
+                quickScreen = true;
+                Eq("", ScreenSection(db, 0), "the player's own: " + own[1]); No(quickScreen, "fades as they are: " + own[1]);
+            }
+            PutFile(Path.Combine(db, "dosbox_terranova_windows.conf"), stock);
+            for (int demo = 1; demo <= 2; demo++) { quickScreen = true; Eq("", ScreenSection(db, demo), "demo " + demo); No(quickScreen, "demo " + demo); }
+        }
+
+        // Terra Nova Uplink starts its hidden game with --conf: the rate is its business
+        [Test] static void Launch_Screen_LeftToTheExtraConf()
+        {
+            string db = LaunchKit.Game("[dosbox]\r\ndos_rate = default\r\n", LaunchKit.STOCK), extra = Path.Combine(ExeDir, "extra.conf"), before = ExtraConf;
+            try
+            {
+                ExtraConf = extra;
+                foreach (KeyValuePair<string, bool> k in new Dictionary<string, bool> { { "[sdl]\r\nfullscreen = false\r\n", false }, { "[dosbox]\r\ndos_rate = 24\r\n", false },
+                    { "[dosbox]\r\ndos_rate = 210\r\n", true } })
+                {
+                    PutFile(extra, k.Key); quickScreen = !k.Value;
+                    Eq("", ScreenSection(db, 0), k.Key); Eq(k.Value, quickScreen, "fades: " + k.Key);
+                }
+                File.Delete(extra); quickScreen = true;
+                Eq("", ScreenSection(db, 0), "no such file"); No(quickScreen, "no such file");
+            }
+            finally { ExtraConf = before; quickScreen = false; }
         }
 
         // ---------------------------------------------------------------- the launch conf: the game
@@ -1012,7 +1061,7 @@ static partial class TNPlus
             PutFile(cfg, "digi_num 7\r\nmidi_num 12\r\nmidi_io 816\r\nmidi_extra 1\r\n");
             OptMusic = 1;
             string said = LaunchKit.Said(() => ApplyMusic("TNOVA"));
-            EqList(new[] { "digi_num 7", "midi_num 3", "midi_io 816", "midi_extra 1" }, File.ReadAllLines(cfg), "FM: midi_num 3, the rest left");
+            EqList(new[] { "digi_num 7", "midi_num 3", "midi_extra 1" }, File.ReadAllLines(cfg), "FM: midi_num 3, not on Roland's port, the rest left");
             Has(said, "Music set to FM (TNOVA\\TN.CFG, original kept as TN.CFG.tnplus-original).", "message");
         }
 
@@ -1070,7 +1119,7 @@ static partial class TNPlus
             ApplyMusic("TNOVA");
             OptMusic = 1;
             ApplyMusic("TNOVA");
-            EqList(new[] { "digi_num 7", "digi_io 544", "midi_num 3", "midi_io 816", "midi_extra 1" }, File.ReadAllLines(cfg), "Roland then FM");
+            EqList(new[] { "digi_num 7", "digi_io 544", "midi_num 3", "midi_io 544", "midi_extra 1" }, File.ReadAllLines(cfg), "Roland then FM: the first file's own port");
             OptMusic = 0;
             ApplyMusic("TNOVA");
             EqList(new[] { "digi_num 7", "digi_io 544", "midi_num 12", "midi_io 816", "midi_extra 1" }, File.ReadAllLines(cfg), "and Roland again");

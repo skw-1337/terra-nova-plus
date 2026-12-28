@@ -79,6 +79,13 @@ V = {k: DATA + 4 * i for i, k in enumerate(
     'H3 S_CLIPY S_V1_C S_V2_C S_V1_14 S_V2_14 S_V1_50 S_V2_50 CYTB CYK CYSUM V15ON VY0 VB0'.split())}
 if WIDE:   # speed fixes (tools/speed_wide.py): the list TN+ hands over, copied by the game itself at a 3D frame's start
     V['GPLIST'] = max(V.values()) + 4
+    # Terra Nova Uplink shows the game's mission itself and nobody looks at the game's own window. UNTIL: nobody looks
+    # until the game's clock (ms, 0x35F984) reaches this; Uplink moves it a second ahead several times a second, so when
+    # Uplink stops everything comes back by itself. UNSEEN: what may be left out meanwhile, one bit each (0: nothing,
+    # the game as it always was): WIN = this window is not filled. The other bits are those of nodraw.py. With any of them
+    # a turn of the game also lasts 8 ms at least (box_fix.py says why).
+    for name in ('UNTIL', 'UNSEEN'): V[name] = max(V.values()) + 4
+WIN, AHEAD = 64, 2000                             # (AHEAD: further than this in ms, UNTIL is not a date Uplink wrote)
 assert max(V.values()) < DATA + 0x500
 GPCAVE = CODE + 0xF80                             # the terrain's return caves (speed_fix.ret_caves), true 16:9 only
 CXTAB, ROWTAB = DATA + 0x500, DATA + 0x900
@@ -480,7 +487,7 @@ fl_m19:
     jz fl_out
     inc dword ptr [{v('COPIES')}]
     cmp dword ptr [{v('TRIED')}], 0
-    jne fl_bufs
+    jne {'fl_again' if WIDE else 'fl_bufs'}
     mov dword ptr [{v('TRIED')}], 1
     mov eax, {320 * 400:#x}
     call dword ptr [0x35f54c]
@@ -494,6 +501,7 @@ fl_m19:
 WIDE_ALLOC
     call box_hook
     mov dword ptr [{v('FORCE')}], 1
+WIDE_UNSEEN
 fl_bufs:
     mov eax, dword ptr [{v('VALID')}]
     shl eax, 1
@@ -681,7 +689,7 @@ sh_hud:
     jb sh_loop
 sh_ret:
     ret
-{box_fix.asm(v, WIDE)}
+{box_fix.asm(v, WIDE, unseen=WIDE)}
 occl:
     push eax
     mov eax, dword ptr [0x44b250]
@@ -845,6 +853,17 @@ V15_ROW = r'''    cmp dword ptr [{v('V15ON')}], 0
 v15r_off:'''
 WIDE_TXT = {
     'WIDE_GCOPY': '    call gcopy',
+    # nobody looks: leave after the counter (COPIES), before anything of the window. FORCE stays at 1: the next copy, here
+    # or for a question box (box_fix.py enters at fl_bufs, so its boxes are always shown), draws the whole screen. The
+    # very first copy is always whole.
+    'WIDE_UNSEEN': f"""    jmp fl_bufs
+fl_again:
+    test byte ptr [{v('UNSEEN')}], {WIN}
+    jz fl_bufs
+    call unseen
+    jae fl_bufs
+    mov dword ptr [{v('FORCE')}], 1
+    jmp fl_out""",
     'WIDE_P2': f"""    cmp dword ptr [{v('FORCE')}], 0
     je fl_p2_nc
     mov edi, eax
@@ -1170,7 +1189,7 @@ ws_out:""",
                 'WIDE_ADDSIDE_ECX': None, 'WIDE_ANGLE': None, 'WIDE_ANGLE_BACK': None, 'WIDE_HALFW': None,
                 'WIDE_RECT': """    sar word ptr [esi], 1
     sar word ptr [esi+4], 1""", 'WIDE_FSIDE': None, 'WIDE_ADDFSIDE_EDX': None, 'WIDE_HDR': None, 'WIDE_SIDES': None, 'WIDE_STR': None, 'WIDE_SROW': None, 'WIDE_SEGH': None,
-                'WIDE_ALLOC': None, 'WIDE_CLR': None, 'WIDE_HC': None, 'WIDE_GCOPY': None}
+                'WIDE_ALLOC': None, 'WIDE_CLR': None, 'WIDE_HC': None, 'WIDE_GCOPY': None, 'WIDE_UNSEEN': None}
 if WIDE:   # routines ajoutees en tete de code (les etiquettes sont calculees sur le code qui precede)
     ASM = f"""
 rect_clamp:
@@ -1224,6 +1243,7 @@ if WIDE:
     # Speed fixes: TN+ checks the game's bytes and writes a list (address, length, bytes..., 0) in the XCODE buffer, then
     # its address in GPLIST; the game copies it here, at the start of a 3D frame (none of that code is running): written
     # by the guest, so DOSBox drops what it had translated from those bytes (a write from outside would not)
+    # unseen: carry = nobody looks for now (UNTIL, above); eax is lost
     ASM = f"""
 gcopy:
     mov esi, dword ptr [{V['GPLIST']:#x}]
@@ -1242,6 +1262,13 @@ gc_next:
 gc_end:
     mov dword ptr [{V['GPLIST']:#x}], 0
 gc_ret:
+    ret
+
+unseen:
+    mov eax, dword ptr [{V['UNTIL']:#x}]
+    sub eax, dword ptr [0x35f984]
+    dec eax
+    cmp eax, {AHEAD}
     ret
 """ + ASM
 ASM = re.sub(r'0x[0-9a-fA-F]{5,6}', lambda m: '0x%x' % M(int(m.group(), 16)), ASM)   # adresses du jeu selon la version
@@ -1357,6 +1384,9 @@ def export(path, cls):
     out.append('    public const uint XCode = 0x%x;                    // pointer to the 12 KB buffer for rebuilt game routines' % V['XCODE'])
     out.append('    public const uint SpeedList = 0x%x, SpeedCave = 0x%x;   // speed fixes (TNPlusSpeedWide.cs): the list the game copies, the return caves' % (
                V.get('GPLIST', 0), GPCAVE if WIDE else 0))
+    if WIDE:
+        out.append('    public const uint Until = 0x%x, Unseen = 0x%x;         // nobody looks until this date of the game\'s clock (Terra Nova Uplink); what may be left out then' % (
+                   V['UNTIL'], V['UNSEEN']))
     out.append('    public static readonly byte[] CodeBytes = %s;' % arr(code))
     out.append('    public static readonly byte[] DataInit = %s;' % arr(bytes(DATA_INIT)))
     out.append('    public static readonly uint[] PatchAt = { %s };' % ', '.join('0x%x' % a for a, o, n in PATCHES + ECRAN))

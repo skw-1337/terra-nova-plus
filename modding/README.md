@@ -226,11 +226,19 @@ Patch sites in the game code are listed in the JSON, with the bytes before and a
   then over its own code. With a slot missing, the sound that did start now plays alone and the caller gets its
   slot. `tools/native_fixes.py`, same conditions.
 
-- **Thicker smoke** (option, not a bug). A smoke grenade's cloud is the engine's particle system type 11 of the
+- **The pause is lost after a No.** The yes / no dialog (0x246094) pauses the clock and takes tasks out of the main
+  loop's mask (0x446AEC); its closing (0x2461B0) gives back the tasks it took and always resumes the clock, even when
+  P or the options screen had paused the game before it. The clock then runs with the physics off (bit 9), and the
+  next unpause plays the whole time in one physics turn. The two places that answer No (0x245804 for a key, 0x24589E
+  for a click) now pause again when a mission runs and its physics is still off: same length, no cave,
+  `tools/native_fixes.py`, same conditions. A Yes over P still waits for P to be pressed twice, as in 1996.
+
+- **Reactive smoke** (option, not a bug; "Thicker smoke" up to 1.2.12). A smoke grenade's cloud is the engine's particle system type 11 of the
   table at 0x35C390 (0x44 bytes a type, French exe 0x35C3B0): +0x00 particle count (192), +0x28 / +0x2C life of a
   particle (50 to 120 for one brought back, up to 120 at the start, ~40 a second), +0x40 chance in % that a dead
-  particle comes back while 10 or more are left (60). The 6/29 entity ends when its cloud is empty. The option
-  writes 256, 100, 200 and 70: a thicker cloud that lasts about twice as long. The particle pool holds 1024.
+  particle comes back while 10 or more are left (60). The 6/29 entity ends when its cloud is empty. Up to
+  1.2.12 the option wrote 256, 100, 200 and 70. Since 1.2.13 it gives the grenade a record and a drawing routine of
+  its own (`tools/smoke_cloud.py`). The particle pool holds 1024.
 
 ### Traps we fell into while patching
 

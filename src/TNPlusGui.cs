@@ -362,34 +362,25 @@ static partial class TNPlus
             PaintHeader(e.Graphics, GUI_W);
         };
 
-        // update badge, top right of the title band: filled in by a background check (update_check = 0: none)
-        Label upd = new Label(); upd.AutoSize = true; upd.Font = TKey; upd.BackColor = TPanel; upd.ForeColor = TDim;
-        upd.Text = OptUpdateCheck ? "CHECKING FOR UPDATES..." : "";
-        upd.Location = new Point(GUI_W - 20 - upd.PreferredWidth, 8);
-        body.Controls.Add(upd);
-        if (OptUpdateCheck)
+        // two lights on the row of the tabs: the stable version and the beta, filled in by a background check (update_check = 0: none)
+        Label upS = Light(body, 420, 124, "STABLE"), upB = Light(body, 624, 124, "BETA");
+        if (!OptUpdateCheck) { SetLight(upS, 0, "STABLE: CHECK OFF", null, "update_check = 0 in TNPlus.ini: the launcher doesn't look for new versions."); SetLight(upB, 0, "BETA: CHECK OFF", null, "update_check = 0 in TNPlus.ini: the launcher doesn't look for new versions."); }
+        else
         {
             System.Threading.Thread t = new System.Threading.Thread(delegate()
             {
-                string latest = LatestRelease() ?? LatestRelease();   // the first request can be slow (proxy detection)
+                string all = ReleaseList() ?? ReleaseList();   // the first request can be slow (proxy detection)
                 try
                 {
                     f.BeginInvoke((Action)delegate
                     {
-                        if (latest == null) { upd.Text = "UPDATE CHECK FAILED"; upd.ForeColor = TDim; }
-                        else if (NewerVersion(latest, VERSION))
-                        {
-                            upd.Text = "\u25B2 UPDATE " + latest + " AVAILABLE"; upd.ForeColor = TAmber; upd.Cursor = Cursors.Hand;
-                            upd.Click += delegate { try { System.Diagnostics.Process.Start(RELEASES_URL); } catch { } };
-                            upd.MouseEnter += delegate { guiHelp.Text = "> A newer Terra Nova Plus is out: click to open its download page."; };
-                        }
-                        else { upd.Text = "\u2713 UP TO DATE"; upd.ForeColor = TLed; }
-                        upd.Location = new Point(GUI_W - 20 - upd.PreferredWidth, 8);
+                        Channels c = ReadChannels(all, VERSION);
+                        SetLight(upS, c.StableLight, c.StableText, c.StableUrl, c.StableHelp); SetLight(upB, c.BetaLight, c.BetaText, c.BetaUrl, c.BetaHelp);
                     });
                 }
                 catch { }                           // window already closed
             });
-            t.IsBackground = true; t.Start();
+            t.IsBackground = true; f.Shown += delegate { t.Start(); };   // not before: an answer needs the window
         }
 
         // header: game line under the title band
@@ -448,7 +439,7 @@ static partial class TNPlus
         ckStereo = Switch(pFix, "Reversed stereo", 0, KeyName(ScanStereo), ""); KeyBadge(lastBadge, 3);
         ckHit = Switch(pFix, "Projectile hits", 1, null, "Above ~30 fps the game cannot hit moving targets (multipulsar, drones): fixed at any speed, for you and the enemies.");
         ckPhys = Switch(pFix, "Physics speed", 2, null, "The game walks faster the higher the frame rate (+65 % at 76 fps), jumps and falls too. Fixed: same speed at any frame rate.");
-        ckSmoke = Switch(pFix, "Thicker smoke", 3, null, "Smoke grenades: a thicker cloud (256 particles, not 192) that lasts about twice as long before it thins out. The game's own cloud is half gone in ~4 s.");
+        ckSmoke = Switch(pFix, "Reactive smoke", 3, null, "Smoke grenades: a wide, thick cloud in place of the game's thin column. It hides whoever is behind or inside it. Shots go through and open holes in it, explosions blow it away, then it closes again.");
         Panel pCheat = Pane(body, "CHEATS", rx, pFix.Bottom + 10, pw, PaneH(1));
         ckClip = Switch(pCheat, "Noclip", 0, KeyName(ScanNoclip), ""); KeyBadge(lastBadge, 1);
         Panel pLaunch = Pane(body, "LAUNCH", rx, pCheat.Bottom + 10, pw, PaneH(3) + 24);
@@ -664,22 +655,82 @@ static partial class TNPlus
     }
 
     // ---- drawing
-    // update check: the latest release on GitHub (pre-releases are not 'latest'), nothing else is sent
-    const string RELEASES_URL = "https://github.com/skw-1337/terra-nova-plus/releases/latest";
-    static string LatestRelease()
+    // update check: the list of the releases on GitHub, nothing else is sent
+    const string RELEASES_URL = "https://github.com/skw-1337/terra-nova-plus/releases";
+    static string ReleaseList()
     {
         try
         {
             System.Net.ServicePointManager.SecurityProtocol |= (System.Net.SecurityProtocolType)3072;   // TLS 1.2
             System.Net.HttpWebRequest req = (System.Net.HttpWebRequest)System.Net.WebRequest.Create(
-                "https://api.github.com/repos/skw-1337/terra-nova-plus/releases/latest");
+                "https://api.github.com/repos/skw-1337/terra-nova-plus/releases?per_page=30");
             req.UserAgent = "TerraNovaPlus/" + VERSION; req.Accept = "application/vnd.github+json";
             req.Timeout = 10000; req.ReadWriteTimeout = 10000;
             using (System.Net.WebResponse r = req.GetResponse())
             using (StreamReader sr = new StreamReader(r.GetResponseStream()))
-                return ReleaseTag(sr.ReadToEnd());
+                return sr.ReadToEnd();
         }
         catch { return null; }
+    }
+
+    // What the two lights say. Light: 0 off, 1 green, 2 amber (something newer to get: the click opens Url)
+    internal class Channels
+    {
+        public int StableLight, BetaLight;
+        public string StableText = "STABLE: CHECK FAILED", BetaText = "BETA: CHECK FAILED", StableUrl, BetaUrl;
+        public string StableHelp = "GitHub didn't answer. The game works all the same.", BetaHelp = "GitHub didn't answer. The game works all the same.";
+        public string Stable, Beta;                  // the newest of each, null: none
+    }
+
+    // "1.2.13-beta.2" -> 1.2.13.2, "1.2.13" -> 1.2.13.(a lot): a release comes after its betas. Null: not one of our numbers
+    static Version Rank(string v)
+    {
+        System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(v ?? "", "^v?([0-9]{1,5})\\.([0-9]{1,5})(?:\\.([0-9]{1,5}))?(?:-beta[.-]?([0-9]{0,4}))?$");
+        if (!m.Success) return null;
+        int beta = v.Contains("-beta") ? (m.Groups[4].Value == "" ? 0 : int.Parse(m.Groups[4].Value)) : 99999;
+        return new Version(int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value), m.Groups[3].Success ? int.Parse(m.Groups[3].Value) : 0, beta);
+    }
+
+    static string BetaName(string v) { return v.Replace("-beta.", " BETA ").Replace("-beta", " BETA "); }
+
+    // GitHub's list of the releases and the version in use -> the two lights. A beta is only offered when it is newer than the stable version
+    static Channels ReadChannels(string json, string current)
+    {
+        Channels c = new Channels();
+        Version stable = null, beta = null; string betaTag = null;
+        System.Text.RegularExpressions.MatchCollection tags = System.Text.RegularExpressions.Regex.Matches(json ?? "", "\"tag_name\"\\s*:\\s*\"([^\"\\\\]*)\"");
+        for (int i = 0; i < tags.Count; i++)
+        {
+            int from = tags[i].Index, to = i + 1 < tags.Count ? tags[i + 1].Index : json.Length;
+            System.Text.RegularExpressions.Match pre = new System.Text.RegularExpressions.Regex("\"prerelease\"\\s*:\\s*(true|false)").Match(json, from, to - from);
+            string tag = tags[i].Groups[1].Value, v = tag.TrimStart('v'); Version r = Rank(tag);
+            if (r == null || !pre.Success) continue;
+            if (pre.Groups[1].Value == "false" && r.Revision == 99999) { if (stable == null || r > stable) { stable = r; c.Stable = v; } }
+            else if (pre.Groups[1].Value == "true" && r.Revision != 99999) { if (beta == null || r > beta) { beta = r; c.Beta = v; betaTag = tag; } }
+        }
+        if (stable == null) return c;
+        Version cur = Rank(current) ?? Rank(current.Split('-')[0]) ?? new Version(0, 0, 0, 0); bool inBeta = cur.Revision != 99999;
+
+        if (stable > cur)
+        {
+            c.StableLight = 2; c.StableText = "\u25B2 STABLE " + c.Stable + ": GET IT"; c.StableUrl = RELEASES_URL + "/latest";
+            c.StableHelp = "Terra Nova Plus " + c.Stable + " is out, you have " + current + ": click to open its download page.";
+        }
+        else if (inBeta)
+        {
+            c.StableText = "\u25C4 BACK TO STABLE " + c.Stable; c.StableUrl = RELEASES_URL + "/latest";
+            c.StableHelp = "A problem with the beta? Click to open the page of " + c.Stable + " and put its TNPlus.exe over this one. Saves and settings stay.";
+        }
+        else { c.StableLight = 1; c.StableText = "\u2713 STABLE: UP TO DATE"; c.StableHelp = "You have the newest stable version, " + current + "."; }
+
+        if (beta != null && beta > stable && beta > cur)
+        {
+            c.BetaLight = 2; c.BetaText = "\u25B2 " + BetaName(c.Beta) + ": TRY IT"; c.BetaUrl = RELEASES_URL + "/tag/" + betaTag;
+            c.BetaHelp = "A beta is out: new things first, with a few rough edges. Click to open its download page.";
+        }
+        else if (inBeta && cur > stable) { c.BetaLight = 1; c.BetaText = "\u2713 BETA: UP TO DATE"; c.BetaHelp = "You have the newest beta, " + current + "."; }
+        else { c.BetaText = "BETA: NONE"; c.BetaHelp = "There is no beta newer than the stable version right now."; }
+        return c;
     }
 
     // the version number in GitHub's answer: tag "v1.2.3" -> "1.2.3", null when there is none
@@ -694,7 +745,8 @@ static partial class TNPlus
         try
         {
             string cur = current.Split('-')[0];
-            return new Version(latest) > new Version(cur);
+            Version a = new Version(latest), b = new Version(cur);
+            return a > b || a == b && current.StartsWith(cur + "-beta");   // a beta is older than the release of the same number
         }
         catch { return false; }
     }
@@ -719,6 +771,23 @@ static partial class TNPlus
         Color hi = sunken ? TPanelLo : TPanelHi, lo = sunken ? TPanelHi : TPanelLo;
         using (Pen p = new Pen(hi)) { g.DrawLine(p, 0, 0, s.Width - 1, 0); g.DrawLine(p, 0, 0, 0, s.Height - 1); }
         using (Pen p = new Pen(lo)) { g.DrawLine(p, 0, s.Height - 1, s.Width - 1, s.Height - 1); g.DrawLine(p, s.Width - 1, 0, s.Width - 1, s.Height - 1); }
+    }
+
+    // ---- the two lights of the versions: a box with a lamp and its words, clickable when there is something to get
+    static Label Light(Control parent, int x, int y, string name)
+    {
+        Label l = new Label(); l.AutoSize = false; l.Size = new Size(196, 24); l.Location = new Point(x, y); l.Font = TKey; l.TextAlign = ContentAlignment.MiddleCenter;
+        l.Paint += delegate(object s, PaintEventArgs e) { Bevel(e.Graphics, l.Size, l.Cursor != Cursors.Hand); };
+        l.MouseEnter += delegate { guiHelp.Text = "> " + (string)l.Tag; };
+        l.Click += delegate { if (l.AccessibleDescription != null) try { System.Diagnostics.Process.Start(l.AccessibleDescription); } catch { } };
+        parent.Controls.Add(l); SetLight(l, 0, name + ": CHECKING...", null, "Asking GitHub for the newest version."); return l;
+    }
+
+    static void SetLight(Label l, int light, string text, string url, string help)
+    {
+        l.Text = text; l.Tag = help; l.AccessibleDescription = url; l.Cursor = url != null ? Cursors.Hand : Cursors.Default;
+        l.BackColor = light == 2 ? TAmber : light == 1 ? TLed : TLedOff; l.ForeColor = light == 2 ? Color.FromArgb(40, 30, 0) : light == 1 ? Color.FromArgb(6, 40, 14) : TText;
+        l.Invalidate();
     }
 
     // ---- widgets

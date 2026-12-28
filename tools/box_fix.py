@@ -9,6 +9,14 @@
 # left out, but no longer held, so its loop jumps over the wait (P then has to be pressed twice, the game's own way; a
 # Yes only takes effect after that). The question stayed on the HD screen until P was pressed. The end of each turn, just
 # after the wait, comes through box_end, which waits (and shows the screen) in that state only.
+# Between two looks at the clock the wait sleeps (bw_nap: hlt, until the next interrupt, the game's timer comes 250 times
+# a second): going round in circles it kept one core of the PC full in "Paused", in a question box, in the menus after a
+# mission, for nothing. Only where the processor lets a program do that (ring 0, as DOS/4GW runs the game) and with the
+# interrupts on: otherwise it goes round as before.
+# Nobody looks at the game's window (UNTIL / UNSEEN in hd_mod.py, 848x480 only): box_end also makes a turn last FLOOR ms of
+# the game's clock at least, asleep. That clock goes by 4 ms and the game divides a kick (the jets', a blast's) by the
+# length of the turn it falls in: in a turn of 4 ms anything over 131 is too big for its numbers and comes out backwards.
+# Painted, the game never got there; with nothing painted a turn in four did, and the same jump went half as high.
 # Both are written by the game itself, once, at its first HD copy: that loop runs before TN+ is there, and DOSBox
 # does not see a write from outside in code it has already translated.
 # The box's pixels are shown as they are even where one has the colour of the 3D under it: with a HUD wider than the
@@ -25,7 +33,8 @@ END_AT = 0x2dec25               # just after it, where that je goes: add esp,4 /
 END_ON = 0x2dec2a               # that pop edx
 HELD = 0x35f4a4                 # the game is held: box, pause, options, menus
 CLOCK = 0x35f984                # ms
-MODE = 0x35f978                 # the video driver's mode, 19 = HD mission
+LAST = 0x446b94                 # the same clock when the length of this turn was worked out (in a mission whose clock runs)
+MODE = 0x35f978                # the video driver's mode, 19 = HD mission
 TASKS = 0x446b9c                # what the main loop runs, one bit each: 0x70faf in a mission, 0x180 (keyboard and mouse)
                                 # with a question box, 0x701a3 with "Paused"
 FRAME = 0x800                   # the frame routine's bit
@@ -34,11 +43,13 @@ BOX = 0x36f3a0                  # its rectangle, 4 words: left, top, right, bott
 PAUSED = 0x36f558               # 1 = "Paused" is up
 PAUSE = 0x390300                # its rectangle
 SCREEN = 0x44b258               # pointer to the canvas of the screen (its first dword: the pixels)
-EN = {SITE: 0x2deaca, HELD_AT: 0x2deac1, END_AT: 0x2dead5, END_ON: 0x2deada, HELD: 0x35f3fc, CLOCK: 0x35f8dc,
+EN = {SITE: 0x2deaca, HELD_AT: 0x2deac1, END_AT: 0x2dead5, END_ON: 0x2deada, HELD: 0x35f3fc, CLOCK: 0x35f8dc, LAST: 0x446ae4,
       TASKS: 0x446aec, ANSWERED: 0x35979e, BOX: 0x36f2f0, PAUSED: 0x36f4a8, PAUSE: 0x390250}
 WAIT = bytes.fromhex('8d46323b05')                # the start of the wait, the same in both games
 END = bytes.fromhex('83c4045f5e')                 # the end of the turn, as above
 PERIOD = 16                     # ms between two copies
+TICK = 4                        # ms between two interrupts of the game's timer
+FLOOR = 8                       # ms, the shortest turn while nobody looks
 
 
 def check(m):
@@ -46,9 +57,9 @@ def check(m):
     return m(HELD_AT), bytes.fromhex('803d') + struct.pack('<I', m(HELD)) + bytes.fromhex('00740b')
 
 
-def asm(v, hudw, copy='fl_bufs'):
+def asm(v, hudw, copy='fl_bufs', unseen=False):
     """v: name of a variable of the HD code -> its address; hudw: 848x480 and 1280x720; copy: where the flush begins
-    its copy (after a pushad, it ends with popad / ret)."""
+    its copy (after a pushad, it ends with popad / ret); unseen: that code knows when nobody looks (hd_mod.py)."""
     rect = f"""
 box_rect:
     pushad
@@ -145,6 +156,27 @@ br_ret:
     ret
 """
     before, after = ('    mov eax, 256\n    call box_rects', '    xor eax, eax\n    call box_rects') if hudw else ('    call box_rects', '')
+    # (8 sleeps at most: any interrupt ends one, not the clock's only, and a turn must end whatever that clock does)
+    floor, turn_floor = ('    call turn_floor', f"""
+turn_floor:
+    cmp word ptr [{v('UNSEEN')}], 0
+    je tf_ret
+    cmp dword ptr [{MODE:#x}], 19
+    jne tf_ret
+    mov ecx, 8
+tf_next:
+    mov eax, dword ptr [{CLOCK:#x}]
+    sub eax, dword ptr [{LAST:#x}]
+    cmp eax, {FLOOR}
+    jae tf_ret
+    call unseen
+    jae tf_ret
+    call bw_nap
+    dec ecx
+    jnz tf_next
+tf_ret:
+    ret
+""") if unseen else ('', '')
     return f"""
 box_hook:
     mov edx, {SITE:#x}
@@ -178,11 +210,12 @@ box_end:
     jne be_out
     call box_wait
 be_out:
+{floor}
     add esp, 4
     pop edi
     pop esi
     jmp {END_ON:#x}
-
+{turn_floor}
 box_wait:
     cmp dword ptr [{MODE:#x}], 19
     jne bw_wait
@@ -207,12 +240,24 @@ bw_next:
     cmp eax, dword ptr [{CLOCK:#x}]
     jbe bw_ret
     cmp ecx, dword ptr [{CLOCK:#x}]
-    ja bw_next
-    jmp bw_show
+    jbe bw_show
+    call bw_nap
+    jmp bw_next
 bw_wait:
     lea eax, [esi+50]
     cmp eax, dword ptr [{CLOCK:#x}]
-    ja bw_wait
+    jbe bw_ret
+    call bw_nap
+    jmp bw_wait
+bw_nap:
+    mov eax, cs
+    test al, 3
+    jnz bw_ret
+    pushfd
+    pop eax
+    test ah, 2
+    jz bw_ret
+    hlt
 bw_ret:
     ret
 bw_copy:
@@ -250,10 +295,21 @@ def generator(kind, en):
     return m
 
 
+def run_on(mu, a, stop, nap):
+    """the code from a to stop, through its sleeps (hlt): nap() is what goes by until the next interrupt. How many."""
+    from unicorn.x86_const import UC_X86_REG_EIP
+    n = 0
+    while True:
+        mu.emu_start(a, stop); a = mu.reg_read(UC_X86_REG_EIP)
+        if a == stop: return n
+        assert mu.mem_read(a - 1, 1) == b'\xf4' and n < 1000, 'stopped at %#x' % a
+        n += 1; nap()
+
+
 def try_one(kind, en, stretch, view, seed):
     import numpy as np
     from unicorn import Uc, UC_ARCH_X86, UC_MODE_32, UC_HOOK_MEM_READ
-    from unicorn.x86_const import UC_X86_REG_EAX, UC_X86_REG_EBP, UC_X86_REG_EBX, UC_X86_REG_EDI, UC_X86_REG_ESI, UC_X86_REG_ESP
+    from unicorn.x86_const import UC_X86_REG_EAX, UC_X86_REG_EBP, UC_X86_REG_EBX, UC_X86_REG_EDI, UC_X86_REG_EFLAGS, UC_X86_REG_ESI, UC_X86_REG_ESP
     rng = np.random.default_rng(seed)
     g = generator(kind, en)
     m, V = g.M, g.V
@@ -280,8 +336,9 @@ def try_one(kind, en, stretch, view, seed):
     for n_, x in dict(SBUF=SB, LFB=LFB, HBUF=HB, VALID=1, FX0=fx, FY0=fy, FW=fw, FH=fh, FWW=ow, FSIDE=side, SIDE=side,
                       SIDEOK=int(side == (OW - 320 * k) // 2 + fx * k), HSTR=int(stretch), VB0=vb).items():
         if n_ in V: w32(V[n_], x)
-    clock = [1000.0]
-    def tick(uc, acc, addr, size, val, user): clock[0] += 0.01; w32(m(CLOCK), int(clock[0]))
+    clock, looks = [1000.0], [0]
+    def tick(uc, acc, addr, size, val, user): clock[0] += 0.01; looks[0] += 1; w32(m(CLOCK), int(clock[0]))
+    def nap(): clock[0] = (int(clock[0]) // TICK + 1) * TICK + 0.001; w32(m(CLOCK), int(clock[0]))
     mu.hook_add(UC_HOOK_MEM_READ, tick, None, m(CLOCK), m(CLOCK) + 3)
     def call(a, esi=0):
         w32(STACK, STOP); mu.reg_write(UC_X86_REG_ESP, STACK); mu.reg_write(UC_X86_REG_ESI, esi)
@@ -290,11 +347,13 @@ def try_one(kind, en, stretch, view, seed):
         assert mu.reg_read(UC_X86_REG_ESP) == STACK + 4 and mu.reg_read(UC_X86_REG_EBP) == 0x1234567
         assert mu.reg_read(UC_X86_REG_ESI) == esi
     flush = lambda: call(g.LBL['flush'])
-    def wait():                                                # the end of a turn of the main loop, its registers on the stack
-        w32(m(CLOCK), int(clock[0])); t = clock[0]
+    def wait(irq=True):                                        # the end of a turn of the main loop, its registers on the stack
+        w32(m(CLOCK), int(clock[0])); t = clock[0]; looks[0] = 0
         w32(STACK, 0, 0xed1, 0xe51, 0xed8, 0xec8, 0xeb8, STOP)
         mu.reg_write(UC_X86_REG_ESP, STACK); mu.reg_write(UC_X86_REG_ESI, int(t)); mu.reg_write(UC_X86_REG_EBP, 0x1234567)
-        mu.emu_start(at, STOP)
+        mu.reg_write(UC_X86_REG_EFLAGS, 0x202 if irq else 2)
+        n = run_on(mu, at, STOP, nap)
+        if clock[0] - t > 40: assert 10 <= n <= 14 and looks[0] < 60 if irq else n == 0, 'asleep between two looks at the clock: %d sleeps, %d looks' % (n, looks[0])
         assert mu.reg_read(UC_X86_REG_ESP) == STACK + 28 and mu.reg_read(UC_X86_REG_EBP) == 0x1234567
         assert [mu.reg_read(r) for r in (UC_X86_REG_EDI, UC_X86_REG_ESI, UC_X86_REG_EBX)] == [0xed1, 0xe51, 0xeb8]
         return clock[0] - t
@@ -329,7 +388,7 @@ def try_one(kind, en, stretch, view, seed):
     states = [(20, SB, 0x180, 0, 0), (19, SB + 4, 0x180, 0, 0), (19, SB, 0x70faf, 0, 0), (19, SB, 0x70faf, 1, 0), (19, SB, 0x180, 0, 1)]
     for mode, bits, tasks, paused, answered in states:
         w32(m(MODE), mode); w32(CANVAS, bits); w32(m(TASKS), tasks); w32(m(PAUSED), paused); mu.mem_write(m(ANSWERED), bytes([answered]))
-        assert 49 <= wait() <= 51.5 and not shown().any(), (what, mode, tasks, paused, answered)
+        for irq in (True, False): assert 49 <= wait(irq) <= 50 + TICK and not shown().any(), (what, mode, tasks, paused, answered, irq)
     w32(m(MODE), 19); w32(CANVAS, SB); mu.mem_write(SB, sb.tobytes()); mu.mem_write(LFB, before.tobytes())
     n_px = 0
     # the first question of the game, "Paused", then a question asked while paused
@@ -343,7 +402,7 @@ def try_one(kind, en, stretch, view, seed):
             for y in range(t, b):
                 for x in range(l, r): want[cy(y):cy(y + 1), cx(x):cx(x + 1)] = box[y, x]
         mu.mem_write(SB, box.tobytes()); w32(m(TASKS), tasks); w32(m(PAUSED), paused); mu.mem_write(m(ANSWERED), bytes([answered]))
-        ms = wait(); assert 49 <= ms <= 51.5, (what, ms)
+        ms = wait(); assert 49 <= ms <= 50 + TICK, (what, ms)
         got = shown()
         assert (got == want).all(), (what, 'box', np.argwhere(got != want)[:5].tolist(), int((got != want).sum()))
         # the pointer over it, moved between two turns
@@ -363,7 +422,7 @@ def try_one(kind, en, stretch, view, seed):
                 if px: c[t + 4:t + 20, px:px + 8] = 40
                 for y in range(t, b):
                     for x in range(l, r): want3[cy(y):cy(y + 1), cx(x):cx(x + 1)] = c[y, x]
-                mu.mem_write(SB, c.tobytes()); ms = wait(); assert 49 <= ms <= 51.5, (what, 'half paused', ms)
+                mu.mem_write(SB, c.tobytes()); ms = wait(); assert 49 <= ms <= 50 + TICK, (what, 'half paused', ms)
                 assert (shown() == want3)[sure].all(), (what, 'half paused', px, int((shown() != want3)[sure].sum()))
             # in play (the pause flag left up, or not) and on another screen: no wait, no copy
             had = shown().tobytes(); mu.mem_write(LFB, bytes(OW * OH))
