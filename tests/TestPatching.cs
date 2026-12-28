@@ -754,49 +754,235 @@ static partial class TNPlus
             for (int i = 0; i < 2; i++) No(NativeFixes.ClockOld[0][i] == NativeFixes.ClockOld[1][i], "piece " + i + " tells them apart");
         }
 
-        [Test] static void Patch_SkyPictures_FirstGameStartEnglishAndSwitch()
+        // the game's own routine is known by its sum only: made up bytes stand for it here (their sum laid before the first test)
+        static readonly string[] skySums = SkySums();
+        static string[] SkySums()
         {
-            using (FakeGame g = new FakeGame())
+            string[] was = (string[])SkyPictures.SeenSum.Clone();
+            for (int l = 0; l < 2; l++) SkyPictures.SeenSum[l] = Sha256(SkyCode(l));
+            return was;
+        }
+        internal static byte[] SkyCode(int l) { return MadeUp(SkyPictures.SeenSize, 240 + l); }
+
+        // the Earth and the moon held with the land: the same code in every display, 1280x720 and the game's own 320x400 too
+        // (until the 1.2.13 beta 1 those two were left as they were), in the running game's language, once
+        [Test] static void Patch_SkyPictures_InEveryDisplay()
+        {
+            for (int l = 0; l < 2; l++)
+                for (int k = 0; k < 4; k++)                                   // 320x400, 640x400, 848x480, 1280x720
+                    using (FakeGame g = new FakeGame())
+                    {
+                        PatchPool(g, l == 1);
+                        OptInPlaceAttach = true; pidGames[gamePid] = 1; OptHD = k > 0; hdState = k > 0 ? 1 : 0; OptHd720 = k == 3; skyPicState = 0;
+                        if (k > 1) { fovState = 1; g.PutUInt(FOV_CAVE, 0xB3EC); g.Put(FOV_HOOK[l == 0 ? 1 : 0], TRUE_A_NEW[l == 0 ? 1 : 0]); }
+                        g.Put(SkyPictures.SeenAt[l], SkyCode(l));
+                        string said = PatchSaid(TryNativeFixes), w = "game " + l + ", display " + k;
+                        Eq(1, skyPicState, w); Has(said, "Sky pictures fix ON", w);
+                        byte[] now = g.Get(SkyPictures.SeenAt[l], SkyPictures.SeenSize), want = SkyCode(l); Hex(SkyPictures.New[l]).CopyTo(want, (int)(SkyPictures.At[l] - SkyPictures.SeenAt[l]));
+                        EqBytes(want, now, w + ": ours, the rest of the routine as the game has it");
+                        Eq(1, TrySkyPictures(), w + ": already there"); EqBytes(want, g.Get(SkyPictures.SeenAt[l], SkyPictures.SeenSize), w + ": nothing written twice");
+                    }
+        }
+
+        [Test] static void Patch_SkyPictures_OffOrUnknownCodeLeavesTheGame()
+        {
+            for (int l = 0; l < 2; l++)
+                for (int k = 0; k < 2; k++)
+                    using (FakeGame g = new FakeGame())
+                    {
+                        PatchPool(g, l == 1);
+                        OptInPlaceAttach = true; pidGames[gamePid] = 1; OptHD = true; hdState = 1; skyPicState = 0; OptSkyPictures = k == 1;
+                        byte[] was = SkyCode(l); if (k == 1) was[was.Length - 1] ^= 1;
+                        g.Put(SkyPictures.SeenAt[l], was); TryNativeFixes();
+                        Eq(k == 0 ? 0 : -1, skyPicState, k == 0 ? "sky_pictures = 0: not tried" : "one byte that is not the game's: refused");
+                        EqBytes(was, g.Get(SkyPictures.SeenAt[l], SkyPictures.SeenSize), "left as the game has it");
+                    }
+        }
+
+        // TN+ opened again on a running game: nothing written, whether our code is there or not
+        [Test] static void Patch_SkyPictures_RunningGameIsLeftAlone()
+        {
+            for (int l = 0; l < 2; l++)
+                for (int k = 0; k < 2; k++)
+                    using (FakeGame g = new FakeGame())
+                    {
+                        PatchPool(g, l == 1);
+                        OptInPlaceAttach = false; pidGames[gamePid] = 1; OptHD = true; hdState = 1; skyPicState = 0;
+                        byte[] was = SkyCode(l); if (k == 1) Hex(SkyPictures.New[l]).CopyTo(was, (int)(SkyPictures.At[l] - SkyPictures.SeenAt[l]));
+                        g.Put(SkyPictures.SeenAt[l], was); TryNativeFixes();
+                        Eq(-1, skyPicState, "not tried again"); EqBytes(was, g.Get(SkyPictures.SeenAt[l], SkyPictures.SeenSize), "as it was");
+                    }
+        }
+
+        // our code: inside the game's routine, after its entry; its ways out go to the rest of that same routine
+        [Test] static void Patch_SkyPictures_StaysInItsRoutine()
+        {
+            foreach (string s in skySums) Ok(s != null && System.Text.RegularExpressions.Regex.IsMatch(s, "^[0-9a-f]{64}$"), "a SHA-256");
+            No(skySums[0] == skySums[1], "one for each game"); Eq(SkyPictures.New[0].Length, SkyPictures.New[1].Length, "same size in both games");
+            for (int l = 0; l < 2; l++)
             {
-                PatchPool(g, false);
-                OptInPlaceAttach = true; pidGames[gamePid] = 1;
-                OptHD = true; hdState = 1;                                    // HD 640x400 on 4:3: twice as wide, as tall
-                g.Put(SkyPictures.At[0][0], SkyPictures.Old[0][0]);           // English then French: the English site
-                string said = PatchSaid(TryNativeFixes);
-                Eq(1, skyPicState, "sky pictures fix");
-                string want = SkyPictures.New[0][0].Replace("78563412", "00000200").Replace("89674523", "00000100");
-                Ok(PatchIs(g, SkyPictures.At[0][0], want), "doubling and factors written, x2 across, x1 down");
-                Has(said, "Sky pictures fix ON", "said");
-            }
-            using (FakeGame g = new FakeGame())
-            {
-                PatchPool(g, false);
-                OptInPlaceAttach = true; pidGames[gamePid] = 1; OptSkyPictures = false; OptHD = true; hdState = 1; skyPicState = 0;
-                g.Put(SkyPictures.At[1][0], SkyPictures.Old[1][0]);
-                TryNativeFixes();
-                Eq(0, skyPicState, "sky_pictures = 0: not tried");
-                Ok(PatchIs(g, SkyPictures.At[1][0], SkyPictures.Old[1][0]), "left as the game has it");
+                byte[] c = Hex(SkyPictures.New[l]); uint a = SkyPictures.At[l], b = SkyPictures.SeenAt[l];
+                Eq(6, (int)(a - b), "after the entry"); Ok(a + c.Length <= b + 0x148, "before the scaled draw");
+                Eq(0xEB, (int)c[c.Length - 7], "to the draw"); Eq(b + 0x148, a + (uint)c.Length - 5 + c[c.Length - 6], "the scaled draw");
+                Eq(0xE9, (int)c[c.Length - 5], "to the end"); Eq(b + 0x1CA, unchecked(a + (uint)c.Length + (uint)BitConverter.ToInt32(c, c.Length - 4)), "the end of the routine");
             }
         }
 
-        // the factors of every display against the picture's shape and size in the game's 320x400 on 4:3 (a 51 x 41
-        // picture: 51 x 82 pixels whose pixel is 0.6 as tall as wide), the field of view's zoom factor on both
-        [Test] static void Patch_SkyPictures_FactorsPerDisplay()
+        // the routine that notes a unit for the brackets and the unused one that holds the rest: known by their sums, made up bytes here
+        static readonly string[][] bracketSums = BracketSums();
+        static string[][] BracketSums()
         {
-            double rx, ry;
-            Action<bool, bool, bool, bool, double, double, double, string> f = (hd, h720, tw, st, k, ex, ey, what) =>
+            string[][] was = new string[2][];
+            for (int l = 0; l < 2; l++)
             {
-                SkyPicturesFactors(hd, h720, tw, st, k, out rx, out ry);
-                Ok(Math.Abs(rx - ex) < 0.0005, what + ": across " + rx + ", want " + ex);
-                Ok(Math.Abs(ry - ey) < 0.0005, what + ": down " + ry + ", want " + ey);
-            };
-            f(false, false, false, false, 1, 1, 1, "320x400");
-            f(true, false, false, false, 1, 2, 1, "HD 640x400");
-            f(true, false, true, false, 1, 848 / (400 * 16.0 / 9) / 0.6, 1, "HD 848x480 true 16:9");
-            f(true, true, true, false, 1, 3, 1.5, "HD 1280x720 true 16:9 (1280x600 shown 1:1.2, 1.5 x the lines)");
-            f(true, false, false, true, 0.75, 1.5, 1, "HD 640x400 stretched 16:9 (zoom x0.75, camera x4/3)");
-            f(false, false, false, true, 0.75, 0.75, 1, "320x400 stretched 16:9");
-            f(true, false, false, false, 0.8, 1.6, 0.8, "HD 640x400, wider field of view (zoom x0.8)");
+                was[l] = (string[])BracketsFix.SeenSum[l].Clone();
+                for (int i = 0; i < 2; i++) BracketsFix.SeenSum[l][i] = Sha256(BracketCode(l, i));
+            }
+            return was;
+        }
+        static byte[] BracketCode(int l, int i) { return MadeUp(BracketsFix.SeenSize[i], 230 + 2 * l + i); }
+        static byte[] BracketOurs(int l, int i) { byte[] b = BracketCode(l, i); Hex(BracketsFix.New[l][i]).CopyTo(b, 0); return b; }
+
+        // in every display, the game's language, once; and finished when TN+ was closed between the two places
+        [Test] static void Patch_Brackets_InEveryDisplay()
+        {
+            for (int l = 0; l < 2; l++)
+                for (int k = 0; k < 5; k++)                                   // 320x400, 640x400, 848x480, 1280x720; the room already ours
+                    using (FakeGame g = new FakeGame())
+                    {
+                        PatchPool(g, l == 1);
+                        OptInPlaceAttach = true; pidGames[gamePid] = 1; OptHD = k > 0; hdState = k > 0 ? 1 : 0; OptHd720 = k == 3; bracketsState = 0;
+                        for (int i = 0; i < 2; i++) g.Put(BracketsFix.At[l][i], k == 4 && i == 0 ? BracketOurs(l, i) : BracketCode(l, i));
+                        string said = PatchSaid(TryNativeFixes), w = "game " + l + ", case " + k;
+                        Eq(1, bracketsState, w); Has(said, "Brackets fix ON", w);
+                        for (int i = 0; i < 2; i++) EqBytes(BracketOurs(l, i), g.Get(BracketsFix.At[l][i], BracketsFix.SeenSize[i]), w + ": ours, the rest as the game has it, place " + i);
+                        No(PatchSaid(TryNativeFixes).Contains("Brackets"), w + ": once"); Eq(1, TryBrackets(), w + ": already there");
+                    }
+        }
+
+        // another version (one byte that is not the game's, in one place or the other), or TN+ opened again on a running game:
+        // nothing written in either place
+        [Test] static void Patch_Brackets_UnknownCodeOrRunningGameIsLeftAlone()
+        {
+            for (int l = 0; l < 2; l++)
+                for (int k = 0; k < 4; k++)                                   // the room, the routine, a running game as it was, a running game with ours
+                    using (FakeGame g = new FakeGame())
+                    {
+                        PatchPool(g, l == 1);
+                        OptInPlaceAttach = k < 2; pidGames[gamePid] = 1; OptHD = true; hdState = 1; bracketsState = 0;
+                        byte[][] was = { k == 3 ? BracketOurs(l, 0) : BracketCode(l, 0), k == 3 ? BracketOurs(l, 1) : BracketCode(l, 1) };
+                        if (k < 2) was[k][was[k].Length - 1] ^= 1;
+                        for (int i = 0; i < 2; i++) g.Put(BracketsFix.At[l][i], was[i]);
+                        string said = PatchSaid(TryNativeFixes), w = "game " + l + ", case " + k;
+                        Eq(-1, bracketsState, w); if (k < 2) Has(said, "Brackets fix unavailable", w);
+                        for (int i = 0; i < 2; i++) EqBytes(was[i], g.Get(BracketsFix.At[l][i], BracketsFix.SeenSize[i]), w + ": place " + i + " as it was");
+                    }
+        }
+
+        [Test] static void Patch_Brackets_WaitsForTheFreeAreaAndStaysInItsPlaces()
+        {
+            using (FakeGame g = new FakeGame()) { bracketsState = 0; TryNativeFixes(); Eq(0, bracketsState, "no game yet: it waits"); }
+            List<string> all = new List<string>();
+            for (int l = 0; l < 2; l++)
+                for (int i = 0; i < 2; i++)
+                {
+                    string s = bracketSums[l][i], w = "game " + l + ", place " + i;
+                    Ok(System.Text.RegularExpressions.Regex.IsMatch(s, "^[0-9a-f]{64}$"), w + ": a SHA-256"); No(all.Contains(s), w + ": one of its own"); all.Add(s);
+                    byte[] c = Hex(BracketsFix.New[l][i]); Ok(c.Length <= BracketsFix.SeenSize[i], w + ": no longer than what it replaces");
+                    Eq(0xC3, (int)c[c.Length - 1], w + ": ends with a return");
+                    if (i == 0) continue;
+                    int at = Array.IndexOf(c, (byte)0xE8), calls = 0; foreach (byte b in c) if (b == 0xE8) calls++;
+                    Eq(1, calls, w + ": one call"); Eq(BracketsFix.At[l][0], unchecked(BracketsFix.At[l][1] + (uint)at + 5 + (uint)BitConverter.ToInt32(c, at + 1)), w + ": to its room");
+                }
+        }
+
+        // each game's own addresses in our code, none of the other's: the count, the list and its end, the unit locked, the
+        // units' classes, the props' types, the 3D window (as the game's own routines have them: brackets_fix.py test IMAGES)
+        [Test] static void Patch_Brackets_EachGameItsOwnAddresses()
+        {
+            uint[][] room = { new[] { 0x35BF80U, 0x397CA0U, 0x397CA0U + 640, 0x35A93CU, 0x3C3241U, 0x3960C4U },
+                              new[] { 0x35BFA0U, 0x397D50U, 0x397D50U + 640, 0x35A95CU, 0x3C32F1U, 0x396174U } };
+            uint[][] note = { new[] { 0x35BF80U, 0x38FB40U }, new[] { 0x35BFA0U, 0x38FBF0U } };
+            for (int l = 0; l < 2; l++)
+                for (int i = 0; i < 2; i++)
+                {
+                    byte[] c = Hex(BracketsFix.New[l][i]);
+                    uint[][] t = i == 0 ? room : note;
+                    foreach (uint a in t[l]) Ok(DataKit.Contains(c, DataKit.Le(a)), "game " + l + ", place " + i + ": its own " + a.ToString("X"));
+                    foreach (uint a in t[1 - l]) No(DataKit.Contains(c, DataKit.Le(a)), "game " + l + ", place " + i + ": not the other's " + a.ToString("X"));
+                }
+        }
+
+        // the rain in HD: its room is a routine of the game known by its sum, made up bytes here
+        static readonly string[] rainSums = RainSums();
+        static string[] RainSums()
+        {
+            string[] was = (string[])RainFix.SeenSum.Clone();
+            for (int l = 0; l < 2; l++) RainFix.SeenSum[l] = Sha256(MadeUp(RainFix.SeenSize, 250 + l));
+            return was;
+        }
+        static void RainGame(FakeGame g, int l, int k)                    // k: 0 = 320x400, 1 = 640x400, 2 = 848x480, 3 = 1280x720
+        {
+            PatchPool(g, l == 0);
+            OptInPlaceAttach = true; pidGames[gamePid] = 1; OptHD = k > 0; hdState = k > 0 ? 1 : 0; OptHd720 = k == 3; OptWide = OptWideTrue = OptWideAttach = k > 1; rainState = 0;
+            HdPayload.Use(l == 0, k > 1, k == 3);
+            g.Put(RainFix.At[l][0], MadeUp(RainFix.SeenSize, 250 + l));
+            for (int i = 1; i < 3; i++) g.Put(RainFix.At[l][i], RainFix.Old[i]);
+        }
+
+        // in the three HD sizes, each its own code, once; 320x400 stays the game's
+        [Test] static void Patch_Rain_InHdOnly()
+        {
+            for (int l = 0; l < 2; l++)
+                for (int k = 0; k < 4; k++)
+                    using (FakeGame g = new FakeGame())
+                    {
+                        RainGame(g, l, k); string w = "game " + l + ", display " + k, said = PatchSaid(TryNativeFixes);
+                        Eq(k > 0 ? 1 : -1, rainState, w); Eq(k > 0, said.Contains("Rain and snow in HD ON"), w + ": said");
+                        byte[] room = MadeUp(RainFix.SeenSize, 250 + l);
+                        if (k > 0) Hex(RainFix.New[l][k == 3 ? 1 : 0][0]).CopyTo(room, 0);
+                        EqBytes(room, g.Get(RainFix.At[l][0], RainFix.SeenSize), w + ": the room");
+                        for (int i = 1; i < 3; i++) Ok(PatchIs(g, RainFix.At[l][i], k > 0 ? RainFix.New[l][k == 3 ? 1 : 0][i] : RainFix.Old[i]), w + ": jump " + i);
+                        if (k > 0) { Eq(1, TryRain(), w + ": already there"); g.Put(RainFix.At[l][2], RainFix.Old[2]); Eq(1, TryRain(), w + ": finished"); Ok(PatchIs(g, RainFix.At[l][2], RainFix.New[l][k == 3 ? 1 : 0][2]), w + ": jump 2 again"); }
+                    }
+        }
+
+        // a byte that is not the game's in any of the three places, or a game that was already running: nothing written
+        [Test] static void Patch_Rain_UnknownCodeOrRunningGameIsLeftAlone()
+        {
+            for (int l = 0; l < 2; l++)
+                for (int k = 0; k < 4; k++)
+                    using (FakeGame g = new FakeGame())
+                    {
+                        RainGame(g, l, 3); string w = "game " + l + ", case " + k; OptInPlaceAttach = k < 3;
+                        if (k < 3) { byte[] b = g.Get(RainFix.At[l][k], 4); b[3] ^= 1; g.Put(RainFix.At[l][k], b); }
+                        byte[][] was = new byte[3][]; for (int i = 0; i < 3; i++) was[i] = g.Get(RainFix.At[l][i], i == 0 ? RainFix.SeenSize : 6);
+                        PatchSaid(TryNativeFixes); Eq(-1, rainState, w);
+                        for (int i = 0; i < 3; i++) EqBytes(was[i], g.Get(RainFix.At[l][i], was[i].Length), w + ": place " + i);
+                    }
+        }
+
+        // the jumps lead into the room, and the code reads the variables its HD display really has
+        [Test] static void Patch_Rain_JumpsAndVariables()
+        {
+            for (int l = 0; l < 2; l++)
+            {
+                Ok(System.Text.RegularExpressions.Regex.IsMatch(rainSums[l], "^[0-9a-f]{64}$"), "a SHA-256");
+                for (int m = 0; m < 2; m++)
+                {
+                    string w = "game " + l + ", size " + m; string[] n = RainFix.New[l][m]; byte[] c = Hex(n[0]), a = Hex(n[1]), b = Hex(n[2]); uint[] at = RainFix.At[l];
+                    Ok(c.Length <= RainFix.SeenSize, w + ": fits"); Eq(0xC3, (int)c[c.Length - 1], w + ": ends with a return");
+                    Eq(at[0], unchecked(at[1] + 6 + (uint)BitConverter.ToInt32(a, 2)), w + ": the infrared's jump, to the start");
+                    uint to = unchecked(at[2] + 5 + (uint)BitConverter.ToInt32(b, 1)); Ok(to > at[0] && to < at[0] + c.Length && c[to - at[0]] == 0x51, w + ": a drop's jump");
+                    byte[] hd = m == 1 ? (l == 0 ? HdPayloadEn720.CodeBytes : HdPayloadFr720.CodeBytes) : l == 0 ? HdPayloadEnWide.CodeBytes : HdPayloadFrWide.CodeBytes;
+                    // what the HD code itself does: mov [S_CANVAS], esi ; mov [W_CUR], eax ; mov edx, [SVCUR]
+                    foreach (string s in m == 1 ? new[] { "893554694600", "A364694600", "8B15606A4600" } : new[] { "893574614600", "A384614600" })
+                    {
+                        byte[] q = Hex(s); Ok(DataKit.Contains(hd, q), w + ": the HD code has " + s);
+                        byte[] v = new byte[4]; Array.Copy(q, q.Length - 4, v, 0, 4); Ok(DataKit.Contains(c, v), w + ": ours reads it");
+                    }
+                }
+            }
         }
 
         [Test] static void Patch_Smoke_OnAndOff()
@@ -865,6 +1051,114 @@ static partial class TNPlus
         static void PatchObjGame(FakeGame g, bool english)
         {
             foreach (CodePatch p in OBJ_PATCHES) g.Put(english ? p.En : p.Fr, english ? p.OldEn : p.Old);
+            PutProps(g, english ? 0 : 1); g.PutUInt(POOL_SIZE[english ? 0 : 1], 0x180000);
+        }
+
+        // the seven places of the trees fix: known by their sums, made up bytes here
+        static readonly string[][] propsSums = PropsSums();
+        static string[][] PropsSums()
+        {
+            string[][] was = new string[2][];
+            for (int l = 0; l < 2; l++)
+            {
+                was[l] = (string[])PropsFix.SeenSum[l].Clone();
+                for (int i = 0; i < was[l].Length; i++) PropsFix.SeenSum[l][i] = Sha256(PropsCode(l, i));
+            }
+            return was;
+        }
+        static byte[] PropsCode(int l, int i) { return MadeUp(PropsFix.New[l][i].Length / 2, 260 + 10 * l + i); }
+        static void PutProps(FakeGame g, int l) { for (int i = 0; i < PropsFix.At[l].Length; i++) g.Put(PropsFix.At[l][i], PropsCode(l, i)); }
+
+        // each game, alone or before Object distance, TN+ closed half way, opened again: all seven, once
+        [Test] static void Patch_Props_GoInTogether()
+        {
+            for (int l = 0; l < 2; l++)
+                for (int k = 0; k < 4; k++)                                   // as the game has it, with Object distance, half done, all done in a running game
+                    using (FakeGame g = new FakeGame())
+                    {
+                        OptObjDist = 2; propsState = 0; objState = 0; pidGames[gamePid] = 1;
+                        PatchObjGame(g, l == 0);
+                        for (int i = 0; i < PropsFix.At[l].Length; i++) if (k == 3 || (k == 2 && i % 2 == 0)) g.Put(PropsFix.At[l][i], PropsFix.New[l][i]);
+                        if (k == 3) { g.PutUInt(PROPS_LIST[l], 0x56B430); pidGames[gamePid] = 2; }
+                        string said = k == 1 ? PatchSaid(TryObjDist) : PatchSaid(TryPropsFix), w = "game " + l + ", case " + k;
+                        Eq(1, propsState, w); Eq(k == 1 ? 1 : 0, objState, w + ": Object distance");
+                        Eq(k < 3, said.Contains("Trees fix ON"), w + ": said once it is written");
+                        for (int i = 0; i < PropsFix.At[l].Length; i++) Ok(PatchIs(g, PropsFix.At[l][i], PropsFix.New[l][i]), w + ", place " + i);
+                    }
+        }
+
+        // one byte that is not the game's in any place, a game that has already drawn, a DOSBox where one ran before: nothing is
+        // written, and Object distance does not go in without it
+        [Test] static void Patch_Props_AllOrNothing()
+        {
+            for (int l = 0; l < 2; l++)
+                for (int k = 0; k < PropsFix.At[l].Length + 3; k++)
+                    using (FakeGame g = new FakeGame())
+                    {
+                        int n = PropsFix.At[l].Length;
+                        OptObjDist = 2; propsState = 0; objState = 0; OptInPlaceAttach = false; pidGames[gamePid] = k == n + 1 ? 2 : 1;
+                        PatchObjGame(g, l == 0);
+                        if (k < n) { byte[] b = PropsCode(l, k); b[b.Length - 1] ^= 1; g.Put(PropsFix.At[l][k], b); }
+                        if (k == n) g.PutUInt(PROPS_LIST[l], 0x56B430);
+                        if (k == n + 2) g.PutUInt(POOL_SIZE[l], 0x4E000);       // the game's own memory for a picture: no room
+                        byte[] before = (byte[])g.Mem.Clone();
+                        string said = PatchSaid(TryObjDist), w = "game " + l + ", case " + k;
+                        Eq(-1, propsState, w); Eq(-1, objState, w + ": Object distance"); Has(said, "Object distance unavailable", w);
+                        EqBytes(before, g.Mem, w + ": nothing written");
+                    }
+        }
+
+        // without the fix the smooth ground stays short too: alone it can bring more trees than the game has room for
+        [Test] static void Patch_Props_NoFarGroundWithoutIt()
+        {
+            for (int l = 0; l < 2; l++)
+                using (FakeGame g = new FakeGame())
+                {
+                    OptObjDist = 0; propsState = 0; OptInPlaceAttach = false; pidGames[gamePid] = 1; OptDetail = 2; OptSmoothCells = 0; adaptCells = 0; farTerrain = true; smoothState = 1;
+                    PatchObjGame(g, l == 0); g.PutUInt(PROPS_LIST[l], 0x56B430);
+                    PatchSaid(TryPropsFix); Eq(-1, propsState, "a game that has already drawn");
+                    Eq(24, SmoothCells(), "SHARPER"); Eq(24, SmoothReach(), "the fog follows it");
+                    OptSmoothCells = 48; Eq(24, SmoothCells(), "smooth_cells too"); OptSmoothCells = 0;
+                    propsState = 0; g.PutUInt(PROPS_LIST[l], 0); PatchSaid(TryPropsFix); Eq(1, propsState, "a fresh one"); Eq(48, SmoothCells(), "all of it");
+                }
+        }
+
+        [Test] static void Patch_Props_WaitsForTheGamesMemory()
+        {
+            using (FakeGame g = new FakeGame())
+            {
+                OptObjDist = 2; propsState = 0; objState = 0; pidGames[gamePid] = 1; PatchObjGame(g, true); g.PutUInt(POOL_SIZE[0], 0);
+                byte[] before = (byte[])g.Mem.Clone();
+                Eq("", PatchSaid(TryObjDist), "nothing said"); Eq(0, propsState, "it waits"); Eq(0, objState, "Object distance too"); EqBytes(before, g.Mem, "nothing written");
+                g.PutUInt(POOL_SIZE[0], 0x180000); PatchSaid(TryObjDist); Eq(1, propsState, "then goes in"); Eq(1, objState, "with it");
+            }
+        }
+
+        // the sizes agree in every place, each game has its own addresses, and the old tables are not used any more
+        [Test] static void Patch_Props_SizesAndAddresses()
+        {
+            int bits = PropsFix.Props * 4;
+            List<string> all = new List<string>();
+            for (int l = 0; l < 2; l++)
+            {
+                uint d = l == 0 ? 0 : 0xB0U;
+                Func<int, int, bool> has = (i, v) => DataKit.Contains(Hex(PropsFix.New[l][i]), DataKit.Le((uint)v));
+                string w = "game " + l;
+                Ok(has(2, bits + PropsFix.Props / 8), w + ": memory for the heights and the bits"); Ok(has(2, bits), w + ": the bits after the heights");
+                Ok(has(2, PropsFix.Props / 8), w + ": all of them cleared"); Ok(has(2, PropsFix.Objects * 12), w + ": memory for the objects");
+                Ok(has(2, 0x14B0), w + ": the list where it was, behind the old table's room");
+                Ok(has(3, PropsFix.Objects) && has(5, PropsFix.Objects), w + ": the list's end, units and props");
+                Ok(has(5, PropsFix.Props) && has(5, bits) && has(6, bits), w + ": the last prop, its bit read and set");
+                for (int i = 0; i < PropsFix.New[l].Length; i++)
+                {
+                    No(has(i, (int)(0x3C9E1C + d)), w + ", place " + i + ": not the game's 1024 bits");
+                    foreach (uint a in new[] { 0x420140U, 0x42014CU, 0x420156U, 0x3CB8ECU, 0x3CB8F0U }) No(has(i, (int)(a + 0xB0 - d)), w + ", place " + i + ": not the other game's " + a.ToString("X"));
+                    string s = propsSums[l][i];
+                    Ok(System.Text.RegularExpressions.Regex.IsMatch(s, "^[0-9a-f]{64}$") && !all.Contains(s), w + ", place " + i + ": a SHA-256 of its own"); all.Add(s);
+                }
+                foreach (int i in new[] { 2, 3, 5 }) Ok(has(i, (int)(PropsFix.At.Length > 0 ? 0x420156 + d : 0)), w + ", place " + i + ": its own count");
+                Eq(PROPS_LIST[l], 0x420140 + d, w + ": the list");
+            }
         }
 
         [Test] static void Patch_ObjDist_FrenchMax()
@@ -877,9 +1171,7 @@ static partial class TNPlus
                 Eq(1, objState, "state");
                 Eq(0, objLang, "French");
                 Ok(objWritten == null, "range table to be scaled again");
-                Ok(PatchIs(g, 0x2A0F1C, "B840380000"), "object list 400 -> 1200 entries");
-                Ok(PatchIs(g, 0x2A14E2, "663DB004"), "its check 1200");
-                Ok(PatchIs(g, 0x2A16CC, "6681F9B004"), "its other check 1200");
+                for (int i = 0; i < PropsFix.At[1].Length; i++) Ok(PatchIs(g, PropsFix.At[1][i], PropsFix.New[1][i]), "the trees fix, place " + i);
                 Ok(PatchIs(g, 0x2B3B16, "3D8000000090"), "side buckets 128");
                 Ok(PatchIs(g, 0x2B584C, "83F97F"), "row cap 127");
                 Ok(PatchIs(g, 0x2B55F7, "B83000000090"), "scenery radius: mov eax,48 / nop");
@@ -923,6 +1215,7 @@ static partial class TNPlus
             using (FakeGame g = new FakeGame())
             {
                 foreach (CodePatch p in OBJ_PATCHES) g.Put(p.Fr, p.New != "" ? p.New : "B83000000090");
+                for (int i = 0; i < PropsFix.At[1].Length; i++) g.Put(PropsFix.At[1][i], PropsFix.New[1][i]);
                 TryObjDist();
                 Eq(1, objState, "state");
                 Eq(0, objLang, "French");
@@ -1754,6 +2047,88 @@ static partial class TNPlus
             }
         }
 
+        // the speed fixes of 640x400 and 848x480: handed over one group a picture, all of them on; one byte of another patch, a
+        // group left alone and named
+        [Test] static void Patch_SpeedWide_HandedOverInBothDisplays()
+        {
+            for (int l = 0; l < 2; l++) for (int v = 0; v < 2; v++)
+                foreach (string how in new[] { "all", "no sprites" })
+                    using (FakeGame g = new FakeGame())
+                    {
+                        string w = (l == 0 ? "English" : "French") + (v == 1 ? " 848x480, " : " 640x400, ") + how;
+                        HdPayload.Use(l == 0, v == 1, false); hdState = 1; OptSpeedFix = true; SpeedWideReset();
+                        g.PutUInt(HdPayload.XCode, 0x470100);
+                        int n = SpeedWide.Names.Length, last = HdPayload.PatchAt.Length - 1;
+                        for (int k = n - 1; k >= 0; k--) for (int r = 0; r < SpeedWide.At[l][k].Length; r++)
+                            { byte[] o = Hex(SpeedWide.Old[l][k][r]), m = Hex(SpeedWide.Mask[l][k][r]); for (int i = 0; i < o.Length; i++) if ((m[i] & 1) != 0) g.Mem[SpeedWide.At[l][k][r] + (uint)i] = o[i]; }
+                        if (how != "no sprites") g.Put(HdPayload.PatchAt[last], HdPayload.PatchNew[last]); else g.Put(HdPayload.PatchAt[last], new byte[HdPayload.PatchNew[last].Length]);
+                        string said = "";
+                        for (int turn = 0; turn < 40 && !swSaid; turn++)
+                        {
+                            said += PatchSaid(delegate { TrySpeedWide(turn); });
+                            uint at = g.GetUInt(HdPayload.SpeedList);                       // (what the game does at the start of its next 3D frame)
+                            for (; at != 0 && g.GetUInt(at) != 0; ) { int size = g.GetInt(at + 4); g.Put(g.GetUInt(at), g.Get(at + 8, size)); at += 8 + (uint)size; }
+                            g.PutUInt(HdPayload.SpeedList, 0);
+                        }
+                        Ok(swSaid, w + ": finished");
+                        int on = how == "all" ? n : n - 1;
+                        if (how == "no sprites") Has(said, "Speed fixes: " + on + " of " + n + " on, unexpected game code for sprites", w); else Has(said, "Speed fixes ON (" + on + " of " + n + ")", w);
+                        uint jump = SpeedWide.At[l][n - 2][2];
+                        Eq(how == "no sprites" ? 0x8B : 0xE9, (int)g.Mem[jump], w + ": the sprites' jump");
+                    }
+            SpeedWideReset();
+        }
+
+        static string SpeedWideTurns(FakeGame g, int turns)      // the game copies what TN+ hands over, one picture after the other
+        {
+            string said = "";
+            for (int turn = 0; turn < turns; turn++)
+            {
+                said += PatchSaid(delegate { TrySpeedWide(turn); });
+                uint at = g.GetUInt(HdPayload.SpeedList);
+                for (; at != 0 && g.GetUInt(at) != 0; ) { int size = g.GetInt(at + 4); g.Put(g.GetUInt(at), g.Get(at + 8, size)); at += 8 + (uint)size; }
+                g.PutUInt(HdPayload.SpeedList, 0);
+            }
+            return said;
+        }
+
+        // TN+ opened again on a running game, 640x400 and 848x480: with speed_fixes turned on in between the loops go in then (their
+        // place is still the game's own, which nothing calls); unknown bytes there are left alone; a second time, or with a list
+        // the closed TN+ had handed over, everything is found and nothing is written
+        [Test] static void Patch_SpeedWide_OpenedAgain()
+        {
+            for (int l = 0; l < 2; l++) for (int v = 0; v < 2; v++)
+                foreach (string how in new[] { "turned on", "unknown bytes" })
+                    using (FakeGame g = new FakeGame())
+                    {
+                        string w = (l == 0 ? "English" : "French") + (v == 1 ? " 848x480, " : " 640x400, ") + how;
+                        GameDir = TestDir("game"); exeLangDir = GameDir; exeLang = l == 0 ? "English" : "French"; OptHD = true;
+                        OptWide = v == 1; OptWideTrue = v == 1; OptHd720 = false; OptWideAttach = true; HdPayload.Use(l == 0, v == 1, false);
+                        PatchHdGame(g); int n = SpeedWide.Names.Length, sp = n - 2, last = Array.LastIndexOf(HdPayload.PatchAt, SpeedWide.At[l][sp][0]);
+                        for (int k = n - 1; k >= 0; k--) for (int r = k == sp ? 2 : 0; r < SpeedWide.At[l][k].Length; r++)
+                            { byte[] o = Hex(SpeedWide.Old[l][k][r]), m = Hex(SpeedWide.Mask[l][k][r]); for (int i = 0; i < o.Length; i++) if ((m[i] & 1) != 0) g.Mem[SpeedWide.At[l][k][r] + (uint)i] = o[i]; }
+                        OptSpeedFix = false; hdState = 0; hdEarly = 0; PatchSaid(TryHdInject); Eq(1, hdState, w + ": HD");
+                        EqBytes(HdPayload.PatchOld[last], g.Get(HdPayload.PatchAt[last], HdPayload.PatchOld[last].Length), w + ": speed_fixes = 0, the game's own");
+                        g.PutUInt(HdPayload.XCode, 0x470100); if (how == "unknown bytes") g.Mem[HdPayload.PatchAt[last] + 300] ^= 1;
+                        byte[] was = g.Get(HdPayload.PatchAt[last], HdPayload.PatchNew[last].Length);
+                        OptSpeedFix = true; hdState = 0; SpeedWideReset(); string said = PatchSaid(TryHdInject);
+                        Eq(1, hdState, w + ": opened again"); Has(said, "already active in this game", w);
+                        EqBytes(how == "turned on" ? HdPayload.PatchNew[last] : was, g.Get(HdPayload.PatchAt[last], was.Length), w + ": the loops");
+                        said = SpeedWideTurns(g, 40);
+                        if (how != "turned on") { Has(said, (n - 1) + " of " + n + " on, unexpected game code for sprites", w); continue; }
+                        Has(said, "Speed fixes ON (" + n + " of " + n + ")", w);
+                        byte[] game = g.Get(0x200000, 0x260000);
+                        SpeedWideReset(); hdState = 0; PatchSaid(TryHdInject); Has(PatchSaid(delegate { TrySpeedWide(50); }), "Speed fixes ON (" + n + " of " + n + ")", w + ", again");
+                        EqBytes(game, g.Get(0x200000, 0x260000), w + ": nothing written the second time");
+                        // closed while its last list waits: found once the game has copied it
+                        byte[] f = Hex(SpeedWide.Old[l][n - 1][0]); g.Put(SpeedWide.At[l][n - 1][0], f); SpeedWideReset();
+                        PatchSaid(delegate { TrySpeedWide(60); }); Ok(g.GetUInt(HdPayload.SpeedList) != 0, w + ": handed over");
+                        SpeedWideReset(); PatchSaid(delegate { TrySpeedWide(61); }); Ok(!swSaid, w + ": waits for the game");
+                        Has(SpeedWideTurns(g, 5), "Speed fixes ON (" + n + " of " + n + ")", w + ", list of the closed one");
+                    }
+            SpeedWideReset();
+        }
+
         // unseen = 2: the module and the calls of the game that go through it, all or none, copied by the game itself;
         // the bits of the view are only said once it is all there
         [Test] static void Patch_NoDraw_ModuleAndItsCalls()
@@ -1887,13 +2262,13 @@ static partial class TNPlus
         }
 
         // the far hills (HdPayload.PatchSpeed and after): with the speed fixes, whole or not at all, never a reason to refuse the HD
-        static void PatchFarHills(bool english, bool on, Action<FakeGame> before, Action<FakeGame> after)
+        static void PatchFarHills(bool english, bool on, Action<FakeGame> before, Action<FakeGame> after, int mode = 2)      // 0 = 640x400, 1 = 848x480, 2 = 1280x720
         {
             using (FakeGame g = new FakeGame())
             {
                 GameDir = TestDir("game"); exeLangDir = GameDir; exeLang = english ? "English" : "French";
-                OptHD = true; OptWideAttach = true; OptSpeedFix = on;
-                HdPayload.Use(english, true, true);
+                OptHD = true; OptWideAttach = mode > 0; OptHd720 = mode == 2; OptSpeedFix = on;
+                HdPayload.Use(english, mode > 0, mode == 2);
                 PatchHdGame(g); before(g); after(g);
             }
         }
@@ -1905,17 +2280,21 @@ static partial class TNPlus
         [Test] static void Patch_Hd_FarHillsWithTheSpeedFixes()
         {
             for (int l = 0; l < 2; l++)
-                PatchFarHills(l == 1, true, delegate { }, delegate(FakeGame g)
-                {
-                    hdState = 0; PatchSaid(TryHdInject);
-                    Eq(1, hdState, "state");
-                    PatchFarHillsAre(g, HdPayload.PatchNew, "written");
-                });
+                for (int v = 0; v < 3; v++)
+                    for (int k = 0; k < 2; k++)
+                        PatchFarHills(l == 1, k == 0, delegate { }, delegate(FakeGame g)
+                        {
+                            hdState = 0; string said = PatchSaid(TryHdInject);
+                            Eq(1, hdState, "state"); HasNot(said, "Far hills", "said");
+                            Has(said, v == 0 ? "HD 640x400" : v == 1 ? "HD 848x480" : "HD 1280x720", "the display");
+                            Ok(HdPayload.PatchAt.Length - HdPayload.PatchSpeed >= 7, "the pieces are there, mode " + v);
+                            PatchFarHillsAre(g, k == 0 ? HdPayload.PatchNew : HdPayload.PatchOld, (k == 0 ? "written" : "speed_fixes = 0: left the game's") + ", mode " + v);
+                        }, v);
         }
 
         [Test] static void Patch_Hd_FarHillsUnexpectedCode()
         {
-            PatchFarHills(true, true, delegate(FakeGame g) { g.Mem[HdPayload.PatchAt[HdPayload.PatchSpeed + 3] + 500] ^= 1; }, delegate(FakeGame g)
+            for (int v = 0; v < 3; v++) PatchFarHills(v != 1, true, delegate(FakeGame g) { g.Mem[HdPayload.PatchAt[HdPayload.PatchSpeed + 3] + 500] ^= 1; }, delegate(FakeGame g)
             {
                 hdState = 0; hdEarly = 0;
                 for (int i = 1; i < 20; i++) TryHdInject();
@@ -1926,7 +2305,7 @@ static partial class TNPlus
                 g.Mem[HdPayload.PatchAt[HdPayload.PatchSpeed + 3] + 500] ^= 1;
                 PatchFarHillsAre(g, HdPayload.PatchOld, "none written");
                 for (int i = 0; i < HdPayload.PatchSpeed; i++) EqBytes(HdPayload.PatchNew[i], g.Get(HdPayload.PatchAt[i], HdPayload.PatchNew[i].Length), "HD patch " + i);
-            });
+            }, v);
         }
 
         // the near ground's cells and corners (TNPlusStrips.cs): with the HD 1280x720 and its speed fixes, all of it or nothing
@@ -1981,21 +2360,148 @@ static partial class TNPlus
                     });
         }
 
-        // the 1280x720 only: in 848x480 the game's own cells stay, and nothing is said
-        [Test] static void Patch_Strips_NotIn848()
+        // the other two HD displays (0 = 640x400, 1 = 848x480): the cells and corners as in 1280x720, and the walks of TNPlusWalks.cs
+        static void PatchCells(int l, int mode, bool on, Action<FakeGame> before, Action<FakeGame> after)
+        {
+            using (FakeGame g = new FakeGame())
+            {
+                GameDir = TestDir("game"); exeLangDir = GameDir; exeLang = l == 1 ? "English" : "French";
+                OptHD = true; OptWideAttach = mode > 0; OptSpeedFix = on; OptHd720 = mode == 2;
+                HdPayload.Use(l == 1, mode > 0, mode == 2); PatchHdGame(g);
+                for (int i = 0; i < StripsFast.SeenSize.Length; i++) g.Put(StripsFast.SeenAt[l][i], StripsCode(l, i));
+                WalksPut(g, l);
+                before(g); hdState = 0; stripsState = walksState = 0;
+                after(g);
+            }
+        }
+        static byte[][] WalksAre(FakeGame g, int l) { byte[][] r = new byte[4][]; for (int i = 0; i < 4; i++) r[i] = g.Get(WalksFast.At[l][i], WalksFast.New[l][i].Length / 2); return r; }
+
+        [Test] static void Patch_Cells_InEveryHdDisplay()
         {
             for (int l = 0; l < 2; l++)
+                for (int mode = 0; mode < 3; mode++)
+                {
+                    string w = (l == 1 ? "English" : "French") + ", display " + mode; byte[][] was = null;
+                    PatchCells(l, mode, true, delegate(FakeGame g) { was = WalksAre(g, l); }, delegate(FakeGame g)
+                    {
+                        string said = PatchSaid(TryHdInject); Eq(1, hdState, w + ": HD"); Eq(1, stripsState, w + ": strips"); HasNot(said, "Ground", "said");
+                        byte[][] now = StripsAre(g, l); for (int i = 0; i < 4; i++) EqBytes(Hex(StripsFast.New[l][i]), now[i], w + ": cells " + i);
+                        Eq(mode == 2 ? 0 : 1, walksState, w + ": walks (1280x720 has its own, with the ground's drawer)");
+                        now = WalksAre(g, l); for (int i = 0; i < 4; i++) EqBytes(mode == 2 ? was[i] : Hex(WalksFast.New[l][i]), now[i], w + ": walks " + i);
+                    });
+                }
+        }
+
+        // one byte changed in each thing looked at in turn: none of the walks is written, the player can see it, the rest goes on
+        [Test] static void Patch_Walks_AllOrNothing()
+        {
+            int own = WalksFast.SeenSize.Length, n = own + GroundFast.WalkCut.Length;
+            for (int l = 0; l < 2; l++)
+                for (int k = 0; k <= n; k++)
+                {
+                    byte[][] was = null; bool off = k == n;
+                    PatchCells(l, k & 1, !off, delegate(FakeGame g)
+                    {
+                        if (!off) g.Mem[k < own ? WalksFast.SeenAt[l][k] + WalksFast.SeenSize[k] - 1 : WalksPiece(l, k - own) + (GroundFast.WalkCut[k - own][0] > 6 ? 6 : 0)] ^= 1;
+                        was = WalksAre(g, l);
+                    }, delegate(FakeGame g)
+                    {
+                        string said = PatchSaid(TryHdInject); Eq(1, hdState, "the HD goes on"); Eq(off ? 0 : -1, walksState, "walks " + k); Eq(off ? 0 : 1, stripsState, "strips");
+                        if (off) HasNot(said, "Ground walks", "said"); else Has(said, "Ground walks speed fix unavailable", "said");
+                        byte[][] now = WalksAre(g, l); for (int i = 0; i < 4; i++) EqBytes(was[i], now[i], "piece " + i);
+                    });
+                }
+        }
+
+        // a game that closes under TN+ (nothing can be read), then another one, in the other language: looked at again from the start
+        [Test] static void Patch_Walks_AnotherGameAfterARefusal()
+        {
+            for (int l = 0; l < 2; l++)
+            {
+                PatchCells(l, 1, true, delegate(FakeGame g) { g.Mem[WalksFast.SeenAt[l][0]] ^= 1; }, delegate(FakeGame g) { PatchSaid(TryHdInject); Eq(-1, walksState, "refused"); });
                 using (FakeGame g = new FakeGame())
                 {
-                    GameDir = TestDir("game"); exeLangDir = GameDir; exeLang = l == 1 ? "English" : "French";
+                    GameDir = TestDir("game"); exeLangDir = GameDir; exeLang = l == 1 ? "French" : "English";
                     OptHD = true; OptWideAttach = true; OptSpeedFix = true; OptHd720 = false;
-                    HdPayload.Use(l == 1, true, false); PatchHdGame(g);
-                    for (int i = 0; i < StripsFast.SeenSize.Length; i++) g.Put(StripsFast.SeenAt[l][i], StripsCode(l, i));
-                    byte[][] was = StripsAre(g, l); hdState = 0; stripsState = 0;
-                    string said = PatchSaid(TryHdInject);
-                    Eq(1, hdState, "HD"); Eq(0, stripsState, "strips"); HasNot(said, "Ground cells", "said");
-                    byte[][] now = StripsAre(g, l); for (int i = 0; i < 4; i++) EqBytes(was[i], now[i], "piece " + i);
+                    HdPayload.Use(l == 0, true, false); PatchHdGame(g); WalksPut(g, 1 - l);
+                    hdState = 0;                                    // (all that the main loop puts back when a game is left)
+                    string said = PatchSaid(TryHdInject); Eq(1, hdState, "HD"); Eq(1, walksState, "the other game's walks"); HasNot(said, "Ground walks", "said");
+                    byte[][] now = WalksAre(g, 1 - l); for (int i = 0; i < 4; i++) EqBytes(Hex(WalksFast.New[1 - l][i]), now[i], "walks " + i);
                 }
+            }
+        }
+
+        // the code we know, but with an address the walks were not made for
+        [Test] static void Patch_Walks_OtherAddresses()
+        {
+            for (int l = 0; l < 2; l++)
+                PatchCells(l, 1, true, delegate(FakeGame g)
+                {
+                    int i = Array.IndexOf(GroundFast.WalkIn, "LINEH"); uint at = WalksPiece(l, i) + (uint)GroundFast.WalkCut[i][0];
+                    Eq(WalksFast.Made[l][Array.IndexOf(GroundFast.WalkNames, "LINEH")], g.GetUInt(at), "the line's address"); g.PutUInt(at, g.GetUInt(at) + 4);
+                }, delegate(FakeGame g)
+                {
+                    Has(PatchSaid(TryHdInject), "Ground walks speed fix unavailable", "said"); Eq(-1, walksState, "walks");
+                });
+        }
+
+        // with reactive smoke the game may have turned the second walk's call for one cell to the clouds before the HD goes in
+        [Test] static void Patch_Walks_WithTheCloudsAlreadyThere()
+        {
+            for (int l = 0; l < 2; l++)
+                PatchCells(l, 1, true, delegate(FakeGame g)
+                {
+                    int s = Array.IndexOf(SmokeCloud.SiteAt[1 - l], WalksFast.Near[l] - GroundFast.WalkAt[1] + GroundFast.CellCall - 1); Ok(s >= 0, "the clouds' place");
+                    g.Put(SmokeCloud.SiteAt[1 - l][s], SmokeCloud.SiteNew[1 - l][s]);
+                }, delegate(FakeGame g)
+                {
+                    PatchSaid(TryHdInject); Eq(1, walksState, "walks");
+                    int s = Array.IndexOf(SmokeCloud.SiteAt[1 - l], WalksFast.Near[l] - GroundFast.WalkAt[1] + GroundFast.CellCall - 1);
+                    EqBytes(Hex(SmokeCloud.SiteNew[1 - l][s]), g.Get(SmokeCloud.SiteAt[1 - l][s], 5), "the clouds' call: left alone");
+                });
+        }
+
+        // TN+ closed and opened again on a game where a mission ran: not one byte is written over running code
+        [Test] static void Patch_Walks_NothingWrittenTwice()
+        {
+            for (int l = 0; l < 2; l++)
+                for (int mode = 0; mode < 2; mode++)
+                    PatchCells(l, mode, true, delegate { }, delegate(FakeGame g)
+                    {
+                        PatchSaid(TryHdInject); Eq(1, walksState, "walks");
+                        g.PutUInt(HdPayload.PoolMax, 0x2000); g.Mem[WalksFast.At[l][0] + 100] ^= 1;      // (a byte that writing again would put back)
+                        byte[][] was = WalksAre(g, l); hdState = 0;
+                        string said = PatchSaid(TryHdInject); Eq(1, hdState, "HD"); Has(said, "already active in this game", "said"); HasNot(said, "unavailable", "said");
+                        byte[][] now = WalksAre(g, l); for (int i = 0; i < 4; i++) EqBytes(was[i], now[i], "piece " + i);
+                    });
+        }
+
+        // where the walks lie and what they look at: nothing else TN+ writes is there, each piece ends inside its room, the jumps go to our walks
+        [Test] static void Patch_Walks_NothingElseIsThere()
+        {
+            for (int l = 0; l < 2; l++)
+            {
+                List<uint> at = new List<uint>(StripsFast.At[l]); List<int> size = new List<int>(); foreach (string h in StripsFast.New[l]) size.Add(h.Length / 2);
+                for (int mode = 0; mode < 3; mode++) { HdPayload.Use(l == 1, mode > 0, mode == 2); for (int i = 0; i < HdPayload.PatchAt.Length; i++) { at.Add(HdPayload.PatchAt[i]); size.Add(HdPayload.PatchNew[i].Length); } }
+                for (int i = 0; i < SmokeCloud.At[1 - l].Length; i++) { at.Add(SmokeCloud.At[1 - l][i]); size.Add(SmokeCloud.New[1 - l][i].Length / 2); }
+                foreach (uint[] group in SpeedWide.At[1 - l]) foreach (uint a in group) { at.Add(a); size.Add(1); }
+                for (int i = 0; i < NoDraw.Call[1 - l].Length; i++) { at.Add(NoDraw.Call[1 - l][i]); size.Add(5); }               // Uplink's view without its pixels
+                for (int i = 0; i < NoDraw.Known[1 - l].Length; i += 2) { at.Add(NoDraw.Known[1 - l][i]); size.Add(1); }
+                foreach (string[] h in EDGE_HOOKS[l]) { at.Add(Convert.ToUInt32(h[0], 16)); size.Add(h[2].Length / 2); }      // the true 16:9
+                for (int i = 0; i < 3; i++) { at.Add(CounterLow.At[1 - l][i]); size.Add(CounterLow.New[1 - l][i].Length / 2); }          // the frame counter without the HD
+                at.Add(LowScreen.Hook[1 - l]); size.Add(11); for (int i = 0; i < LowScreen.At[1 - l].Length; i++) { at.Add(LowScreen.At[1 - l][i]); size.Add(LowScreen.New[1 - l][i].Length / 2); }      // 320x400 without the HD
+                for (int i = 0; i < at.Count; i++) for (int k = 0; k < WalksFast.SeenSize.Length; k++)
+                    No(at[i] < WalksFast.SeenAt[l][k] + WalksFast.SeenSize[k] && at[i] + size[i] > WalksFast.SeenAt[l][k], "0x" + at[i].ToString("X") + " in room " + k);
+                for (int i = 0; i < at.Count; i++) for (int k = 2; k < 4; k++) No(at[i] < WalksFast.At[l][k] + 5 && at[i] + size[i] > WalksFast.At[l][k], "0x" + at[i].ToString("X") + " in the head of walk " + (k - 2));
+                for (int i = 0; i < 2; i++)
+                {
+                    Eq(WalksFast.SeenAt[l][i], WalksFast.At[l][i], "in its room " + i); Ok(WalksFast.New[l][i].Length / 2 <= WalksFast.SeenSize[i], "it fits " + i);
+                    byte[] j = Hex(WalksFast.New[l][2 + i]); Eq(5, j.Length, "a jump"); Eq(0xE9, (int)j[0], "a jump");
+                    Eq(WalksFast.Near[l] - GroundFast.WalkAt[i], WalksFast.At[l][2 + i], "at the head of the game's walk " + i);
+                    int o = unchecked((int)(WalksFast.At[l][2 + i] + 5 + (uint)BitConverter.ToInt32(j, 1) - WalksFast.At[l][i]));
+                    EqBytes(Hex("53515256575583EC58"), Hex(WalksFast.New[l][i].Substring(2 * o, 18)), "it goes to our walk " + i);
+                }
+            }
         }
 
         // checked at the menu: nothing TN+ itself writes later, or wrote before, may lie in what is looked at or replaced, but for the masks of
@@ -2023,16 +2529,356 @@ static partial class TNPlus
         // TN+ closed, speed_fixes changed, TN+ opened again on the same game: the HD is found, nothing is written over running code
         [Test] static void Patch_Hd_FarHillsOptionChangedWhileTheGameRuns()
         {
-            for (int k = 0; k < 2; k++)
-                PatchFarHills(true, k == 0, delegate { }, delegate(FakeGame g)
+            for (int k = 0; k < 6; k++)
+                for (int l = 0; l < 2; l++)
+                    PatchFarHills(l == 1, k % 2 == 0, delegate { }, delegate(FakeGame g)
+                    {
+                        hdState = 0; PatchSaid(TryHdInject); Eq(1, hdState, "first time");
+                        g.PutUInt(HdPayload.PoolMax, 0x2000);           // a mission ran
+                        hdState = 0; string same = PatchSaid(TryHdInject);
+                        Eq(1, hdState, "opened again, nothing changed"); HasNot(same, "Far hills", "nothing to say then");
+                        OptSpeedFix = !OptSpeedFix; hdState = 0;
+                        string said = PatchSaid(TryHdInject);
+                        Eq(1, hdState, "second time"); Has(said, "already active in this game", "said");
+                        if (k % 2 == 1) Has(said, "Far hills speed fix not in this game", "said"); else HasNot(said, "Far hills", "said");
+                        byte[][] want = (byte[][])(k % 2 == 0 ? HdPayload.PatchNew : HdPayload.PatchOld).Clone(); int last = want.Length - 1;
+                        if (k < 4) want[last] = HdPayload.PatchNew[last];        // (640x400 and 848x480: the sprites' loops can still go in, LateSprites)
+                        PatchFarHillsAre(g, want, "left as they were, mode " + k / 2);
+                    }, k / 2);
+        }
+
+        // the update while a game runs: 848x480 started by a TN+ before the far hills (the same HD code, the terrain's return caves after it,
+        // three more speed fixes): the HD is found, said without the far hills, and not one byte of code is written
+        [Test] static void Patch_Hd_FarHillsGameOfAnOlderVersion()
+        {
+            for (int l = 0; l < 2; l++)
+                PatchFarHills(l == 1, true, delegate { }, delegate(FakeGame g)
                 {
-                    hdState = 0; PatchSaid(TryHdInject); Eq(1, hdState, "first time");
-                    g.PutUInt(HdPayload.PoolMax, 0x2000);           // a mission ran
-                    OptSpeedFix = !OptSpeedFix; hdState = 0;
-                    string said = PatchSaid(TryHdInject);
-                    Eq(1, hdState, "second time"); Has(said, "already active in this game", "said");
-                    PatchFarHillsAre(g, k == 0 ? HdPayload.PatchNew : HdPayload.PatchOld, "left as they were");
+                    g.Put(HdPayload.Code, HdPayload.CodeBytes);
+                    for (int i = 0; i < HdPayload.PatchSpeed; i++) g.Put(HdPayload.PatchAt[i], HdPayload.PatchNew[i]);
+                    uint free = HdPayload.Code + (uint)HdPayload.CodeBytes.Length; byte[] caves = new byte[HdPayload.Data - free]; for (int i = 0; i < caves.Length; i++) caves[i] = (byte)(0x80 + i);
+                    g.Put(free, caves); g.Mem[HdPayload.PatchAt[HdPayload.PatchSpeed + 1] + 3] ^= 1;      // (a speed fix inside the old walk)
+                    g.PutUInt(HdPayload.PoolMax, 0x2000); byte[] was = (byte[])g.Mem.Clone();
+                    hdState = 0; hdEarly = 0; string said = PatchSaid(TryHdInject);
+                    Eq(1, hdState, "HD"); Has(said, "already active in this game", "said"); Has(said, "Far hills speed fix not in this game", "said");
+                    int last = HdPayload.PatchAt.Length - 1; uint loops = HdPayload.PatchAt[last]; EqBytes(HdPayload.PatchNew[last], g.Get(loops, HdPayload.PatchNew[last].Length), "the sprites' loops, where nothing has run");
+                    for (int i = 0; i < was.Length; i++) if (was[i] != g.Mem[i] && !(i >= HdPayload.Unseen && i < HdPayload.Unseen + 4) && !(i >= loops && i < loops + HdPayload.PatchNew[last].Length)) throw new Exception("0x" + i.ToString("X") + " was written");
+                }, 1);
+        }
+
+        // HD refused (a mission already ran without it): the far hills' code stays the game's too, in every mode
+        [Test] static void Patch_Hd_FarHillsNotWithoutTheHd()
+        {
+            for (int l = 0; l < 2; l++)
+                for (int v = 0; v < 3; v++)
+                    PatchFarHills(l == 1, true, delegate(FakeGame g) { g.PutUInt(HdPayload.PoolMax, 0x2000); }, delegate(FakeGame g)
+                    {
+                        hdState = 0; string said = PatchSaid(TryHdInject);
+                        Eq(-1, hdState, "state"); Has(said, "a mission already ran in this game", "said");
+                        PatchFarHillsAre(g, HdPayload.PatchOld, "the game's, mode " + v);
+                    }, v);
+        }
+
+        // ================================================================ the speed fixes without the HD (TNPlusLow.cs, TryLow)
+        // a made-up game with everything TryLow looks at as the game has it; l = 0 English, 1 French
+        static void PatchLow(int l, Action<FakeGame> before, Action<FakeGame> after)
+        {
+            using (FakeGame g = new FakeGame())
+            {
+                bool en = l == 0; int s = en ? 1 : 0;
+                HdPayload.Use(en, true, true);                      // (its last patches: the far hills, the trees and sprites)
+                for (int i = HdPayload.PatchSpeed; i < HdPayload.PatchAt.Length; i++) g.Put(HdPayload.PatchAt[i], HdPayload.PatchOld[i]);
+                for (int i = 0; i < StripsFast.SeenSize.Length; i++) g.Put(StripsFast.SeenAt[s][i], StripsCode(s, i));
+                WalksPut(g, s);
+                g.Put(LowScreen.Hook[l], LowScreen.HookOld);
+                PatchPool(g, en);
+                OptHD = false; OptSpeedFix = true; lowState = 0; lowHills = false; stripsState = walksState = 0; hdState = 0; swSaid = true;
+                before(g); after(g);
+            }
+        }
+        static byte[][] LowNow(FakeGame g, int l)               // every place it may write to
+        {
+            var r = new List<byte[]>(); uint[] at = l == 0 ? HdPayloadEn720.PatchAt : HdPayloadFr720.PatchAt; byte[][] nw = l == 0 ? HdPayloadEn720.PatchNew : HdPayloadFr720.PatchNew;
+            for (int i = l == 0 ? HdPayloadEn720.PatchSpeed : HdPayloadFr720.PatchSpeed; i < at.Length; i++) r.Add(g.Get(at[i], nw[i].Length));
+            foreach (byte[] b in StripsAre(g, 1 - l)) r.Add(b);
+            foreach (byte[] b in WalksAre(g, 1 - l)) r.Add(b);
+            r.Add(g.Get(LowScreen.Hook[l], 11)); r.Add(g.Get(LowScreen.From, (int)(LowScreen.To - LowScreen.From)));
+            return r.ToArray();
+        }
+
+        [Test] static void Patch_Low_WrittenAtTheMenu()
+        {
+            for (int l = 0; l < 2; l++)
+                PatchLow(l, delegate { }, delegate(FakeGame g)
+                {
+                    HasNot(PatchSaid(TryLow), "unavailable", "said"); Eq(1, lowState, "in place"); Ok(lowHills, "far hills"); Eq(1, stripsState, "strips"); Eq(1, walksState, "walks"); No(swSaid, "the groups come next");
+                    byte[][] w = WalksAre(g, 1 - l); for (int i = 0; i < 4; i++) EqBytes(Hex(WalksFast.New[1 - l][i]), w[i], "walks " + i);
+                    Eq(l == 0, HdPayload.English, "language"); Eq(0, hdState, "no HD");
+                    EqBytes(Hex(LowScreen.HookNew[l]), g.Get(LowScreen.Hook[l], 11), "hook"); Eq(LowScreen.Page, g.GetUInt(HdPayload.XCode), "room for the rebuilt routines");
+                    for (int i = 0; i < LowScreen.At[l].Length; i++) Ok(PatchIs(g, LowScreen.At[l][i], LowScreen.New[l][i]), "piece " + i);
+                    uint[] at = l == 0 ? HdPayloadEn720.PatchAt : HdPayloadFr720.PatchAt; byte[][] nw = l == 0 ? HdPayloadEn720.PatchNew : HdPayloadFr720.PatchNew;
+                    for (int i = l == 0 ? HdPayloadEn720.PatchSpeed : HdPayloadFr720.PatchSpeed; i < at.Length; i++) EqBytes(nw[i], g.Get(at[i], nw[i].Length), "hills and sprites, patch " + i);
+                    byte[] h = g.Get(LowScreen.Hook[l], 5); Eq(LowScreen.At[l][0], unchecked(LowScreen.Hook[l] + 5 + (uint)BitConverter.ToInt32(h, 1)), "the hook calls the first piece");
                 });
+        }
+
+        // TN+ closed and opened again, a mission ran: found in place, not a byte written
+        [Test] static void Patch_Low_FoundAgain()
+        {
+            for (int l = 0; l < 2; l++)
+                PatchLow(l, delegate { }, delegate(FakeGame g)
+                {
+                    PatchSaid(TryLow); g.PutUInt(l == 0 ? HdPayloadEn.PoolMax : HdPayloadFr.PoolMax, 0x2000);
+                    byte[][] was = LowNow(g, l); lowState = 0; lowHills = false; stripsState = walksState = 0;
+                    HasNot(PatchSaid(TryLow), "unavailable", "said"); Eq(1, lowState, "in place"); Ok(lowHills, "far hills"); Eq(0, stripsState + walksState, "not looked at again");
+                    byte[][] now = LowNow(g, l); for (int i = 0; i < was.Length; i++) EqBytes(was[i], now[i], "place " + i);
+                });
+        }
+
+        // anything unexpected: said, and not one byte written
+        [Test] static void Patch_Low_RefusedNothingWritten()
+        {
+            string[] want = { "a mission already ran", "memory area is not free", "unexpected game code", "", "", "" };
+            for (int l = 0; l < 2; l++)
+                for (int k = 0; k < want.Length; k++)
+                    PatchLow(l, delegate(FakeGame g)
+                    {
+                        if (k == 0) g.PutUInt(l == 0 ? HdPayloadEn.PoolMax : HdPayloadFr.PoolMax, 0x2000);
+                        if (k == 1) g.Mem[LowScreen.To - 1] = 1;
+                        if (k == 2) g.Mem[LowScreen.Hook[l] + 10] ^= 1;
+                        if (k == 3) OptSpeedFix = false;
+                        if (k == 4) OptHD = true;
+                        if (k == 5) g.PutUInt(l == 0 ? HdPayloadEn.PoolVar : HdPayloadFr.PoolVar, 0x480000);       // a demo, or an exe that was not prepared
+                    }, delegate(FakeGame g)
+                    {
+                        byte[][] was = LowNow(g, l); string said = PatchSaid(TryLow);
+                        Eq(k == 5 ? 0 : -1, lowState, "case " + k); if (want[k] != "") Has(said, want[k], "said"); else HasNot(said, "Speed", "nothing said");
+                        byte[][] now = LowNow(g, l); for (int i = 0; i < was.Length; i++) EqBytes(was[i], now[i], "case " + k + ", place " + i);
+                    });
+        }
+
+        // far hills that are not the ones we know: the game's stay, the rest goes on
+        [Test] static void Patch_Low_WithoutTheHills()
+        {
+            for (int l = 0; l < 2; l++)
+                PatchLow(l, delegate(FakeGame g) { g.Mem[(l == 0 ? HdPayloadEn720.PatchAt : HdPayloadFr720.PatchAt)[(l == 0 ? HdPayloadEn720.PatchSpeed : HdPayloadFr720.PatchSpeed) + 1] + 9] ^= 1; }, delegate(FakeGame g)
+                {
+                    byte[][] was = LowNow(g, l); string said = PatchSaid(TryLow); byte[][] now = LowNow(g, l);
+                    Eq(1, lowState, "in place"); No(lowHills, "far hills"); Has(said, "Far hills and sprites speed fix unavailable", "said"); Eq(1, stripsState, "strips"); Eq(1, walksState, "walks");
+                    int n = l == 0 ? HdPayloadEn720.PatchAt.Length - HdPayloadEn720.PatchSpeed : HdPayloadFr720.PatchAt.Length - HdPayloadFr720.PatchSpeed;
+                    for (int i = 0; i < n; i++) EqBytes(was[i], now[i], "hills and sprites " + i);
+                });
+        }
+
+        // the groups: handed over one by one in the list the hook copies
+        [Test] static void Patch_Low_GroupsCopiedByTheGame()
+        {
+            for (int l = 0; l < 2; l++)
+                PatchLow(l, delegate(FakeGame g)
+                {
+                    for (int k = SpeedWide.Names.Length - 1; k >= 0; k--)      // (the last one first: one group starts from what another has written)
+                        for (int r = SpeedWide.Names[k] == "sprites" ? 2 : 0; r < SpeedWide.At[l][k].Length; r++)      // (its loops: laid by TryLow)
+                            {
+                                byte[] o = Hex(SpeedWide.Old[l][k][r]), m = Hex(SpeedWide.Mask[l][k][r]);
+                                for (int i = 0; i < o.Length; i++) if ((m[i] & 1) != 0) g.Mem[SpeedWide.At[l][k][r] + (uint)i] = o[i];
+                            }
+                }, delegate(FakeGame g)
+                {
+                    PatchSaid(TryLow); Eq(1, lowState, "in place"); Ok(lowHills, "far hills");
+                    string said = ""; int copied = 0;
+                    for (int turn = 0; turn < 40 && !swSaid; turn++)
+                    {
+                        said += PatchSaid(delegate { TrySpeedWide(turn); });
+                        uint q = g.GetUInt(LowScreen.GpList);
+                        if (q == 0) continue;
+                        Eq(LowScreen.List, q, "the list's place"); copied++;
+                        for (uint a; (a = g.GetUInt(q)) != 0; ) { int n = g.GetInt(q + 4); g.Put(a, g.Get(q + 8, n)); q += 8 + (uint)n; Ok(q < LowScreen.List + 0x800, "inside its room"); }
+                        g.PutUInt(LowScreen.GpList, 0);
+                    }
+                    int all = SpeedWide.Names.Length;
+                    Has(said, "Speed fixes ON (" + all + " of " + all + ")", "said"); Eq(all, copied, "one list a group");
+                });
+        }
+
+        // the display changed while the game stands at its menu, TN+ closed and opened again: neither of the two goes over the other
+        [Test] static void Patch_Low_HdAskedInAGameStartedWithout()
+        {
+            using (FakeGame g = new FakeGame())
+            {
+                GameDir = TestDir("game"); HdPayload.Use(false, false); PatchHdGame(g);
+                g.Put(LowScreen.Hook[1], LowScreen.HookNew[1]);
+                for (int i = 0; i < LowScreen.At[1].Length; i++) g.Put(LowScreen.At[1][i], LowScreen.New[1][i]);
+                byte[] was = g.Get(LowScreen.From, (int)(LowScreen.To - LowScreen.From)); string said = "";
+                for (int i = 0; i < 20; i++) said += PatchSaid(TryHdInject);
+                Eq(-1, hdState, "HD"); Has(said, "started without it: restart the game", "said");
+                EqBytes(was, g.Get(LowScreen.From, was.Length), "its memory"); Ok(PatchIs(g, LowScreen.Hook[1], LowScreen.HookNew[1]), "its hook");
+            }
+        }
+        [Test] static void Patch_Low_NothingInAGameInHd()
+        {
+            for (int l = 0; l < 2; l++)
+                for (int k = 0; k < 3; k++)                 // 640x400, 848x480, 1280x720
+                    PatchLow(l, delegate(FakeGame g)
+                    {
+                        HdPayload.Use(l == 0, k > 0, k == 2);
+                        for (int i = 0; i < HdPayload.PatchAt.Length; i++) g.Put(HdPayload.PatchAt[i], HdPayload.PatchNew[i]);
+                        g.Put(HdPayload.Data, HdPayload.DataInit); g.Put(HdPayload.Code, HdPayload.CodeBytes);
+                        HdPayload.Use(false, false);
+                    }, delegate(FakeGame g)
+                    {
+                        byte[][] was = LowNow(g, l); string said = PatchSaid(TryLow); Eq(-1, lowState, "mode " + k); Has(said, "unexpected game code", "said");
+                        byte[][] now = LowNow(g, l); for (int i = 0; i < was.Length; i++) EqBytes(was[i], now[i], "mode " + k + ", place " + i);
+                        PatchSaid(delegate { TrySpeedWide(1); TryAffineFix(); }); now = LowNow(g, l); for (int i = 0; i < was.Length; i++) EqBytes(was[i], now[i], "mode " + k + " later, place " + i);
+                    });
+        }
+
+        // without the HD nothing waits for TryLow: what the others may have written before it is not in what it checks
+        [Test] static void Patch_Low_ChecksNothingTheOthersWrite()
+        {
+            for (int l = 0; l < 2; l++)
+            {
+                bool en = l == 0; int f = en ? 1 : 0;       // (their tables: French first)
+                var seen = new List<uint[]> { new[] { LowScreen.Hook[l], LowScreen.Hook[l] + 11 } };
+                for (int i = 0; i < StripsFast.SeenSize.Length; i++) seen.Add(new[] { StripsFast.SeenAt[f][i], StripsFast.SeenAt[f][i] + (uint)StripsFast.SeenSize[i] });
+                for (int i = 0; i < WalksFast.SeenSize.Length; i++) seen.Add(new[] { WalksFast.SeenAt[f][i], WalksFast.SeenAt[f][i] + (uint)WalksFast.SeenSize[i] });
+                for (int i = 0; i < GroundFast.WalkCut.Length; i++) seen.Add(new[] { WalksPiece(f, i), WalksPiece(f, i) + (uint)WalksPieceSize(i) });
+                HdPayload.Use(en, true, true);
+                for (int i = HdPayload.PatchSpeed; i < HdPayload.PatchAt.Length; i++) seen.Add(new[] { HdPayload.PatchAt[i], HdPayload.PatchAt[i] + (uint)HdPayload.PatchNew[i].Length });
+                var other = new List<uint[]> { new[] { FOV_HOOK[f], 7u }, new[] { WIDE_HOOK_B[f], 5u }, new[] { WIDE_HOOK_C[f], 5u }, new[] { WEDGE_HOOK[f], 5u }, new[] { HITFIX_AT[f], 13u }, new[] { UIFIX_AT[f], (uint)UIFIX_NEW.Length } };
+                foreach (string[] h in EDGE_HOOKS[f]) other.Add(new[] { Convert.ToUInt32(h[0], 16), (uint)h[1].Length / 2 });
+                foreach (CodePatch p in OBJ_PATCHES) other.Add(new[] { en ? p.En : p.Fr, (uint)p.Old.Length / 2 });
+                foreach (uint a in SMOOTH_AT[f]) other.Add(new[] { a, 4u });
+                for (int i = 0; i < FillerFix.At[l].Length; i++) other.Add(new[] { FillerFix.At[l][i], (uint)FillerFix.New[l][i].Length / 2 });
+                for (int i = 0; i < PropsFix.At[l].Length; i++) other.Add(new[] { PropsFix.At[l][i], (uint)PropsFix.New[l][i].Length / 2 });
+                for (int i = 0; i < ColumnFix.At[l].Length; i++) other.Add(new[] { ColumnFix.At[l][i], (uint)ColumnFix.New[l][i].Length / 2 });
+                foreach (uint[] o in other) foreach (uint[] s in seen) Ok(o[0] + o[1] <= s[0] || o[0] >= s[1], DataKit.LANG[f] + ": 0x" + o[0].ToString("X") + " is in what TryLow checks at 0x" + s[0].ToString("X"));
+            }
+        }
+
+        // its places: inside what it has checked free, apart from each other, and the affine and column routines fit in theirs
+        [Test] static void Patch_Low_RoomsApart()
+        {
+            for (int l = 0; l < 2; l++)
+            {
+                var a = new List<uint[]> { new[] { LowScreen.List, LowScreen.List + 0x800 }, new[] { LowScreen.GpList, LowScreen.GpList + 4 }, new[] { IrFix.XCode, IrFix.XCode + 4 },
+                    new[] { LowScreen.Affine, LowScreen.Affine + (uint)AffineFix.Size[l] }, new[] { LowScreen.Page, LowScreen.Page + (uint)IrFix.Size[l] }, new[] { LowScreen.Page + (uint)ViewFix.XOff, LowScreen.Page + (uint)(ViewFix.XOff + ViewFix.Size[1 - l]) } };
+                for (int i = 0; i < LowScreen.At[l].Length; i++) a.Add(new[] { LowScreen.At[l][i], LowScreen.At[l][i] + (uint)LowScreen.New[l][i].Length / 2 });
+                for (int i = 0; i < a.Count; i++)
+                {
+                    Ok(a[i][0] >= LowScreen.From && a[i][1] <= LowScreen.To, "room " + i + " inside");
+                    for (int k = 0; k < i; k++) Ok(a[i][1] <= a[k][0] || a[k][1] <= a[i][0], "rooms " + i + " and " + k);
+                }
+                foreach (DataKit.Area m in DataKit.FreeMap(1 - l)) if (m.Feature != "HD") Ok(m.B <= LowScreen.From || m.A >= LowScreen.To, m + " is not in it");
+            }
+        }
+
+        // ================================================================ the frame counter without the HD (TNPlusCounter.cs, TryCounter)
+        // a made-up game with what TryCounter looks at: the two calls, and a room of made-up bytes whose SHA-256 is taken for the game's
+        static void PatchCounter(int l, Action<FakeGame> before, Action<FakeGame> after)
+        {
+            string sum = CounterLow.RoomSum[l];
+            try
+            {
+                using (FakeGame g = new FakeGame())
+                {
+                    int n = CounterLow.New[l][0].Length / 2; byte[] room = new byte[n]; for (int i = 0; i < n; i++) room[i] = (byte)(1 + (i * 37 + l) % 200);
+                    CounterLow.RoomSum[l] = Sha256(room); g.Put(CounterLow.At[l][0], room);
+                    g.Put(CounterLow.At[l][1], CounterLow.Old[0]); g.Put(CounterLow.At[l][2], CounterLow.Old[1]); g.PutUInt(l == 0 ? HdPayloadEn.PoolVar : HdPayloadFr.PoolVar, 0x480000);      // (an exe that was not prepared)
+                    OptHD = false; OptSpeedFix = false; OptFpsCounter = true; hdState = 0; counterState = 0; counterTries = 0; counterLang = 1 - l; fpsT = -1;
+                    before(g); after(g);
+                }
+            }
+            finally { CounterLow.RoomSum[l] = sum; }
+        }
+        static byte[] CounterNow(FakeGame g, int l)
+        {
+            var r = new List<byte>(); for (int i = 0; i < 3; i++) r.AddRange(g.Get(CounterLow.At[l][i], CounterLow.New[l][i].Length / 2)); return r.ToArray();
+        }
+
+        [Test] static void Patch_Counter_WrittenAtTheMenu()
+        {
+            for (int l = 0; l < 2; l++)
+                PatchCounter(l, delegate { }, delegate(FakeGame g)
+                {
+                    Eq("", PatchSaid(TryCounter), "nothing to say"); Eq(1, counterState, "in place"); Eq(l, counterLang, "language");
+                    for (int i = 0; i < 3; i++) Ok(PatchIs(g, CounterLow.At[l][i], CounterLow.New[l][i]), "piece " + i);
+                    for (int i = 1; i < 3; i++)
+                    {   // the two calls go inside the routine, past its variables and digits
+                        uint to = unchecked(CounterLow.At[l][i] + 5 + (uint)g.GetInt(CounterLow.At[l][i] + 1));
+                        Eq((byte)0xE8, g.Mem[CounterLow.At[l][i]], "a call"); Ok(to > CounterLow.At[l][0] + CounterLow.Vars && to < CounterLow.At[l][0] + CounterLow.New[l][0].Length / 2, "into it");
+                    }
+                    Eq(0, g.GetInt(CounterLow.At[l][0]), "no number yet");
+                    // TN+ closed and opened again, a mission ran: found, not a byte of code written, the old number taken off
+                    g.PutUInt(l == 0 ? HdPayloadEn.PoolMax : HdPayloadFr.PoolMax, 0x2000); g.PutInt(CounterLow.At[l][0], 0x4D01003C); g.PutInt(CounterLow.At[l][0] + 4, 1234); g.PutInt(CounterLow.At[l][0] + 8, 0x4D01003C);
+                    byte[] was = CounterNow(g, l); for (int i = 0; i < 4; i++) was[i] = 0;
+                    counterState = 0; counterLang = 1 - l; Eq("", PatchSaid(TryCounter), "nothing to say"); Eq(1, counterState, "found"); Eq(l, counterLang, "language"); EqBytes(was, CounterNow(g, l), "as it was");
+                });
+        }
+
+        // anything unexpected: not one byte written, and the game keeps its own code
+        [Test] static void Patch_Counter_RefusedNothingWritten()
+        {
+            for (int l = 0; l < 2; l++)
+                for (int k = 0; k < 8; k++)
+                    PatchCounter(l, delegate(FakeGame g)
+                    {
+                        if (k == 0 || k == 1) g.PutUInt(l == 0 ? HdPayloadEn.PoolMax : HdPayloadFr.PoolMax, 0x2000);
+                        if (k == 1) OptFpsCounter = false;
+                        if (k == 2) g.Mem[CounterLow.At[l][0] + (uint)CounterLow.New[l][0].Length / 2 - 1] ^= 1;
+                        if (k == 3) g.Mem[CounterLow.At[l][1] + 7] ^= 1;
+                        if (k == 4) g.Mem[CounterLow.At[l][2]] ^= 1;
+                        if (k == 5) OptHD = true;                                                                   // the HD's own is on its way
+                        if (k == 6) g.PutUInt(l == 0 ? HdPayloadEn.PoolVar : HdPayloadFr.PoolVar, 0);               // the game is still starting
+                        if (k == 7) { g.Put(CounterLow.At[l][1], CounterLow.New[l][1]); g.Put(CounterLow.At[l][2], CounterLow.New[l][2]); }     // calls to a routine that is not ours
+                    }, delegate(FakeGame g)
+                    {
+                        byte[] was = CounterNow(g, l); string said = PatchSaid(TryCounter); int[] want = { -1, -1, 0, 0, 0, 0, 0, -1 };
+                        Eq(want[k], counterState, "case " + k); Eq(k == 0 ? "a mission already ran" : "", k == 0 && said.Contains("a mission already ran") ? "a mission already ran" : said, "case " + k + ", said");
+                        for (int i = 0; i < 20; i++) said += PatchSaid(TryCounter);
+                        Eq(k == 5 || k == 6 ? 0 : -1, counterState, "case " + k + ": looked at for 10 s, then left alone"); EqBytes(was, CounterNow(g, l), "case " + k);
+                        FpsCounter(1); FpsCounter(2); EqBytes(was, CounterNow(g, l), "case " + k + ", the counter");
+                    });
+        }
+
+        // the HD could not go in: the game shows its 320x400, with this counter; the HD asked in a game started without it is told so
+        [Test] static void Patch_Counter_AndTheHd()
+        {
+            for (int l = 0; l < 2; l++) PatchCounter(l, delegate { OptHD = true; hdState = -1; }, delegate(FakeGame g) { PatchSaid(TryCounter); Eq(1, counterState, "in place"); });
+            using (FakeGame g = new FakeGame())
+            {
+                GameDir = TestDir("game"); HdPayload.Use(false, false); PatchHdGame(g);
+                for (int i = 0; i < 3; i++) g.Put(CounterLow.At[1][i], CounterLow.New[1][i]);
+                byte[] was = CounterNow(g, 1); string said = ""; for (int i = 0; i < 20; i++) said += PatchSaid(TryHdInject);
+                Eq(-1, hdState, "HD"); Has(said, "started without it: restart the game", "said");
+                EqBytes(was, CounterNow(g, 1), "its code");
+            }
+        }
+
+        // its room and its two calls: nothing TN+ writes or checks anywhere else, with or without the HD, lies in them. (The HD hooks the
+        // same copy to the screen: never both, TryCounter waits for the HD)
+        [Test] static void Patch_Counter_NothingElseIsThere()
+        {
+            for (int l = 0; l < 2; l++)
+            {
+                int f = 1 - l; bool en = l == 0; var o = new List<uint[]>();
+                Action<uint, int> add = delegate(uint a, int n) { o.Add(new[] { a, a + (uint)n }); };
+                for (int mode = 0; mode < 3; mode++) { HdPayload.Use(en, mode > 0, mode == 2); for (int i = HdPayload.PatchSpeed; i < HdPayload.PatchAt.Length; i++) if (HdPayload.PatchSpeed > 0) add(HdPayload.PatchAt[i], HdPayload.PatchNew[i].Length); }
+                add(LowScreen.Hook[l], 11); for (int i = 0; i < LowScreen.At[l].Length; i++) add(LowScreen.At[l][i], LowScreen.New[l][i].Length / 2);
+                for (int i = 0; i < StripsFast.SeenSize.Length; i++) add(StripsFast.SeenAt[f][i], StripsFast.SeenSize[i]);
+                for (int i = 0; i < WalksFast.SeenSize.Length; i++) add(WalksFast.SeenAt[f][i], WalksFast.SeenSize[i]);
+                for (int i = 0; i < SmokeCloud.At[l].Length; i++) add(SmokeCloud.At[l][i], SmokeCloud.New[l][i].Length / 2);
+                for (int i = 0; i < FillerFix.At[l].Length; i++) add(FillerFix.At[l][i], FillerFix.New[l][i].Length / 2);
+                for (int i = 0; i < PropsFix.At[l].Length; i++) add(PropsFix.At[l][i], PropsFix.New[l][i].Length / 2);
+                for (int i = 0; i < ColumnFix.At[l].Length; i++) add(ColumnFix.At[l][i], ColumnFix.New[l][i].Length / 2);
+                for (int i = 0; i < NoDraw.Call[l].Length; i++) add(NoDraw.Call[l][i], 5);
+                foreach (uint[] group in SpeedWide.At[l]) foreach (uint a in group) add(a, 1);
+                foreach (CodePatch p in OBJ_PATCHES) add(en ? p.En : p.Fr, p.Old.Length / 2);
+                foreach (string[] h in EDGE_HOOKS[f]) add(Convert.ToUInt32(h[0], 16), h[1].Length / 2);
+                foreach (uint a in new[] { FOV_HOOK[f], WIDE_HOOK_B[f], WIDE_HOOK_C[f], WEDGE_HOOK[f], UIFIX_AT[f] }) add(a, 7); add(HITFIX_AT[f], 13); add(SkyPictures.SeenAt[l], SkyPictures.SeenSize);
+                Ok(o.Count > 100, "the list is there");
+                for (int i = 0; i < 3; i++) foreach (uint[] a in o)
+                    Ok(a[1] <= CounterLow.At[l][i] || a[0] >= CounterLow.At[l][i] + (uint)CounterLow.New[l][i].Length / 2, "0x" + a[0].ToString("X") + " in piece " + i);
+            }
         }
 
         [Test] static void Patch_Hd_UnknownCodeAfter20Looks()
@@ -2426,10 +3272,10 @@ static partial class TNPlus
                 Eq(p.Old.Length, p.OldEn.Length, "object distance 0x" + p.Fr.ToString("X") + ": French / English");
                 Eq(p.Old.Length / 2, p.New != "" ? p.New.Length / 2 : 6, "object distance 0x" + p.Fr.ToString("X") + ": old / new");
             }
-            string[] names = { "turret", "descrambler", "filler", "ashford", "sky", "drone", "sound", "pause", "clock", "sky pictures", "column" };
-            uint[][][] ats = { TurretFix.At, DescramblerFix.At, FillerFix.At, AshfordFix.At, NativeFixes.SkyAt, NativeFixes.DroneAt, NativeFixes.SoundAt, NativeFixes.PauseAt, NativeFixes.ClockAt, SkyPictures.At, ColumnFix.At };
-            string[][][] olds = { TurretFix.Old, DescramblerFix.Old, FillerFix.Old, AshfordFix.Old, NativeFixes.SkyOld, NativeFixes.DroneOld, NativeFixes.SoundOld, NativeFixes.PauseOld, NativeFixes.ClockOld, SkyPictures.Old, ColumnFix.Old };
-            string[][][] news = { TurretFix.New, DescramblerFix.New, FillerFix.New, AshfordFix.New, NativeFixes.SkyNew, NativeFixes.DroneNew, NativeFixes.SoundNew, NativeFixes.PauseNew, NativeFixes.ClockNew, SkyPictures.New, ColumnFix.New };
+            string[] names = { "turret", "descrambler", "filler", "ashford", "sky", "drone", "sound", "pause", "clock", "column" };
+            uint[][][] ats = { TurretFix.At, DescramblerFix.At, FillerFix.At, AshfordFix.At, NativeFixes.SkyAt, NativeFixes.DroneAt, NativeFixes.SoundAt, NativeFixes.PauseAt, NativeFixes.ClockAt, ColumnFix.At };
+            string[][][] olds = { TurretFix.Old, DescramblerFix.Old, FillerFix.Old, AshfordFix.Old, NativeFixes.SkyOld, NativeFixes.DroneOld, NativeFixes.SoundOld, NativeFixes.PauseOld, NativeFixes.ClockOld, ColumnFix.Old };
+            string[][][] news = { TurretFix.New, DescramblerFix.New, FillerFix.New, AshfordFix.New, NativeFixes.SkyNew, NativeFixes.DroneNew, NativeFixes.SoundNew, NativeFixes.PauseNew, NativeFixes.ClockNew, ColumnFix.New };
             for (int t = 0; t < names.Length; t++)
             {
                 Eq(2, ats[t].Length, names[t] + ": two exe");

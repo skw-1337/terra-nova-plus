@@ -6,12 +6,13 @@ W0, SAVE, VARS, SIN = 0x46A300, 0x469440, 0x469480, 0x469500
 MODE = 0x4694F0
 VSTART, VEND = 0x469410, 0x469414   # indice du premier sommet de la passe / sommets utilises a la fin
 VC1, VC2, VC3 = 0x46A9C0, 0x46A9D8, 0x46A9F0
-SORT = 0x46A7B0        # tri de la liste par anneau carre (proche -> loin), apres les bandes
-CNT = 0x469900         # 64 compteurs
-# The merge: the cells of the game's pass stay where they are in the list, only moved up by the place the others need, from
-# the far end. One look at each cell of the pass (does it go further out than all before it?), no list built beside.
-# Its frame on the stack: for each ring 0..63, where in the list its new cells go; then three values.
-KEYS, ENDA, NEW, FR = 0x100, 0x104, 0x108, 0x10C
+SORT = 0x46A7B0        # all the cells from the nearest to the furthest, after the side strips
+# The order of the list decides what hides what: the game looks at the cells from the nearest to the furthest and leaves out what is
+# behind the ones it has seen. So no cell may come before a neighbour of it that lies towards the eye. The game's own passes keep to that
+# (ring = distance rounded to a unit). The side cells were laid in by SQUARE rings: about 55 of them a picture came too late or too
+# early along the diagonals of the map, and there a piece of a wall was left out, coming and going as the view turned.
+# Now all the cells, by the square of their distance: the game's rings, and right inside a ring too.
+KEYS = 2560            # squares of distances: the last ring is the 48th
 # une case (1 unite) est prise des que son disque (rayon 0,75) touche la bande vue : avant, son centre devait etre
 # dans la bande ET a plus de 2 unites devant la camera, et les parois proches manquaient aux bords de l'image
 NEAR = 0xC00000         # 0,75 unite en unites x 2^24 (ecarts 8.8 x cos/sin 16.16)
@@ -400,187 +401,79 @@ pop edi
 pop esi
 ret"""
     c4 = f"""pushad
-mov ecx, dword ptr [{VARS + 12:#x}]
-mov eax, ecx
-sub ecx, dword ptr [{VARS + 24:#x}]
+mov edx, dword ptr [{VARS + 12:#x}]
+cmp edx, dword ptr [{VARS + 24:#x}]
 jbe m_out
-sub esp, {FR:#x}
-mov dword ptr [esp + {NEW:#x}], ecx
-shl eax, 6
+lea eax, [edx + edx*8]
+lea eax, [eax*4 + {KEYS * 4:#x}]
 mov ecx, {alloc:#x}
 call ecx
 test eax, eax
-je m_none
+je m_out
 mov dword ptr [{VARS + 96:#x}], eax
-mov edi, {CNT:#x}
+mov edi, eax
 xor eax, eax
-mov ecx, 64
+mov ecx, {KEYS}
 rep stosd
 mov eax, dword ptr [{VARS + 56:#x}]
 movsx esi, word ptr [eax+2]
 movsx ebp, word ptr [eax+6]
-mov ebx, dword ptr [{VARS + 24:#x}]
-shl ebx, 5
-add ebx, dword ptr [{LIST:#x}]
-mov dword ptr [esp + {ENDA:#x}], ebx
-mov ecx, dword ptr [esp + {NEW:#x}]
-mov edi, dword ptr [{VARS + 12:#x}]
-shl edi, 5
-add edi, dword ptr [{VARS + 96:#x}]
-mov dword ptr [esp + {KEYS:#x}], edi
-m_key:
-call s_key
-mov byte ptr [edi], al
-inc dword ptr [eax*4 + {CNT:#x}]
-inc edi
-add ebx, 32
-dec ecx
-jnz m_key
-xor eax, eax
-xor ecx, ecx
-m_pre:
-mov edx, dword ptr [ecx*4 + {CNT:#x}]
-mov dword ptr [ecx*4 + {CNT:#x}], eax
-add eax, edx
-inc ecx
-cmp ecx, 64
-jb m_pre
 mov ebx, dword ptr [{LIST:#x}]
-mov ecx, dword ptr [{VARS + 24:#x}]
-neg esi
-neg ebp
-xor edi, edi
-mov dword ptr [esp], ebx
-test ecx, ecx
-je m_far
-m_a:
-movsx eax, word ptr [ebx+0x10]
-add eax, esi
-cmp eax, edi
-ja m_grow
-movsx eax, word ptr [ebx+0x12]
-add eax, ebp
-cmp eax, edi
-ja m_grow
-m_an:
-add ebx, 32
-dec ecx
-jnz m_a
-jmp m_far
-m_grow:
-mov edx, edi
-shr edx, 1
-sub esi, edx
-sub ebp, edx
-neg esi
-neg ebp
-call s_key
-neg esi
-neg ebp
-m_gk:
-cmp edx, eax
-jae m_gd
-inc edx
-mov dword ptr [esp + edx*4], ebx
-jmp m_gk
-m_gd:
-add esi, edx
-add ebp, edx
-lea edi, [edx+edx]
-cmp edx, 63
-jb m_an
-m_far:
-shr edi, 1
-mov ebx, dword ptr [esp + {ENDA:#x}]
-m_f:
-cmp edi, 63
-jae m_put
-inc edi
-mov dword ptr [esp + edi*4], ebx
-jmp m_f
-m_put:
-mov edx, dword ptr [esp + {KEYS:#x}]
-mov ebp, dword ptr [esp + {NEW:#x}]
-m_mov:
-movzx eax, byte ptr [edx]
-mov edi, dword ptr [eax*4 + {CNT:#x}]
-inc dword ptr [eax*4 + {CNT:#x}]
-shl edi, 5
-add edi, dword ptr [{VARS + 96:#x}]
-mov esi, ebx
-mov ecx, 8
-rep movsd dword ptr es:[edi], dword ptr [esi]
-add ebx, 32
-inc edx
-dec ebp
-jnz m_mov
-mov edx, ebx
-mov ebx, dword ptr [esp + {ENDA:#x}]
-mov ebp, 64
-m_k:
-dec ebp
-js m_done
-mov eax, dword ptr [ebp*4 + {CNT:#x}]
-test ebp, ebp
-je m_k0
-sub eax, dword ptr [ebp*4 + {CNT - 4:#x}]
-m_k0:
-test eax, eax
-je m_k
-mov ecx, ebx
-sub ecx, dword ptr [esp + ebp*4]
-je m_kb
-lea esi, [ebx-4]
-lea edi, [edx-4]
-sub ebx, ecx
-sub edx, ecx
-shr ecx, 2
-std
-rep movsd dword ptr es:[edi], dword ptr [esi]
-cld
-m_kb:
-mov esi, dword ptr [ebp*4 + {CNT:#x}]
-sub esi, eax
-shl esi, 5
-add esi, dword ptr [{VARS + 96:#x}]
-mov ecx, eax
-shl ecx, 3
-shl eax, 5
-sub edx, eax
-mov edi, edx
-rep movsd dword ptr es:[edi], dword ptr [esi]
-jmp m_k
-m_done:
-mov eax, dword ptr [{VARS + 96:#x}]
-mov ecx, {free:#x}
-call ecx
-m_none:
-add esp, {FR:#x}
-m_out:
-popad
-ret
-s_key:
-PP edx
+mov ecx, dword ptr [{VARS + 12:#x}]
+m_key:
 movsx eax, word ptr [ebx+0x10]
 movsx edx, word ptr [ebx+0x12]
 sub eax, esi
-jge skk1
-neg eax
-skk1:
 sub edx, ebp
-jge skk2
-neg edx
-skk2:
-cmp eax, edx
-jge skk3
-mov eax, edx
-skk3:
-pop edx
-cmp eax, 63
-jbe skk4
-mov eax, 63
-skk4:
-ret""".replace('PP', 'pu' 'sh')
+imul eax, eax
+imul edx, edx
+add eax, edx
+cmp eax, {KEYS - 1}
+jbe m_ok
+mov eax, {KEYS - 1}
+m_ok:
+shl eax, 2
+add eax, dword ptr [{VARS + 96:#x}]
+mov dword ptr [edi], eax
+add dword ptr [eax], 32
+add edi, 4
+add ebx, 32
+dec ecx
+jnz m_key
+mov ebp, dword ptr [{VARS + 12:#x}]
+mov ecx, ebp
+shl ecx, 3
+mov ebx, edi
+mov esi, dword ptr [{LIST:#x}]
+mov eax, esi
+rep movsd dword ptr es:[edi], dword ptr [esi]
+mov edi, dword ptr [{VARS + 96:#x}]
+mov ecx, {KEYS}
+m_at:
+mov edx, dword ptr [edi]
+mov dword ptr [edi], eax
+add eax, edx
+add edi, 4
+dec ecx
+jnz m_at
+mov esi, ebx
+lea edx, [ebp*4]
+sub ebx, edx
+m_mov:
+mov eax, dword ptr [ebx]
+mov edi, dword ptr [eax]
+add dword ptr [eax], 32
+mov ecx, 8
+rep movsd dword ptr es:[edi], dword ptr [esi]
+add ebx, 4
+dec ebp
+jnz m_mov
+mov eax, dword ptr [{VARS + 96:#x}]
+mov ecx, {free:#x}
+call ecx
+m_out:
+popad
+ret"""
     v1, _ = ks.asm(c1, VC1); v2, _ = ks.asm(c2, VC2); v3, _ = ks.asm(c3, VC3); v4, _ = ks.asm(c4, SORT)
     assert SORT + len(v4) <= VC1, len(v4)
     assert VC1 + len(v1) <= VC2 and VC2 + len(v2) <= VC3 and VC3 + len(v3) <= 0x46AA40, (len(v1), len(v2), len(v3))

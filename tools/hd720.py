@@ -1888,7 +1888,14 @@ SV_MAX = 0x1FE0 - SV_XOFF
 MFD0 = 0x390010 if EN else 0x3900C0               # the three MFD camera views, 0xBA bytes apart
 b = lambda k: '%d' % SV_B[k]
 SVB = V['SVB0']
-L_Y, L_GP, L_GLO, L_GHI, L_R, L_REND, L_SAMP, L_SB = 0, 4, 8, 12, 16, 20, 24, 28
+# Band of buttons under a camera (RECALL / MAP / VIEW of the drone, the other lists of the game's 0x275654 EN): the game
+# paints the last 16 rows plain colour 0x26 (its fill asks for a see-through one, but the game never makes that colour's
+# table, so it comes out solid: 1996 too), then the letters. Where the camera's own sample happened to be 0x26 the flush
+# took the band for the camera and drew the HD picture there, and nothing wiped it afterwards. A band is known by its
+# first row, 0x26 for three quarters or more (the letters start one row lower, but the mouse cursor may lie on it): from
+# there on 0x26 is drawn as 0x26.
+SV_BAND, SV_BANDC = 16, 0x26
+L_Y, L_BAND, L_GLO, L_GHI, L_R, L_REND, L_SAMP, L_SB = 0, 4, 8, 12, 16, 20, 24, 28
 SV_ASM = f"""
 sv_pre:
     xor eax, eax
@@ -2233,20 +2240,18 @@ sv_vset:
     ret
 
 sv_vrest:
-    mov eax, dword ptr [ebx]
-    mov dword ptr [esi+8], eax
-    mov eax, dword ptr [ebx+4]
-    mov dword ptr [esi+0xc], eax
-    mov eax, dword ptr [ebx+8]
-    mov dword ptr [esi+0x10], eax
-    mov eax, dword ptr [ebx+12]
-    mov dword ptr [esi+0x14], eax
-    mov eax, dword ptr [ebx+16]
-    mov dword ptr [esi+0x48], eax
-    mov eax, dword ptr [ebx+20]
-    mov dword ptr [esi+0x4c], eax
-    mov eax, dword ptr [ebx+24]
-    mov dword ptr [esi+0x50], eax
+    push edi
+    lea edi, [esi+8]
+    mov esi, ebx
+    movsd dword ptr es:[edi], dword ptr [esi]
+    movsd dword ptr es:[edi], dword ptr [esi]
+    movsd dword ptr es:[edi], dword ptr [esi]
+    movsd dword ptr es:[edi], dword ptr [esi]
+    add edi, 0x30
+    movsd dword ptr es:[edi], dword ptr [esi]
+    movsd dword ptr es:[edi], dword ptr [esi]
+    movsd dword ptr es:[edi], dword ptr [esi]
+    pop edi
     ret
 
 sv_post:
@@ -2487,8 +2492,9 @@ sfc_done:
     shr eax, 1
     cmp ebp, eax
     ja sf1_x
-    sub esp, 32
-    mov dword ptr [esp+{L_Y}], 0
+    sub esp, 24
+    push 0
+    push 0
 sf1_row:
     mov edx, dword ptr [esp+{L_Y}]
     cmp edx, dword ptr [edi+{b('H')}]
@@ -2510,6 +2516,21 @@ sf1_row:
     imul ebx, dword ptr [edi+{b('WH')}]
     lea ebx, [edi+ebx+{SV_BUF}]
     mov dword ptr [esp+{L_SAMP}], ebx
+    add edx, {SV_BAND}
+    cmp edx, dword ptr [edi+{b('H')}]
+    jne sf1_hd
+    mov ecx, dword ptr [edi+{b('W')}]
+    mov eax, ecx
+    shr eax, 2
+sf1_bd:
+    cmp byte ptr [esi+ecx-1], {SV_BANDC}
+    je sf1_bk
+    dec eax
+    js sf1_hd
+sf1_bk:
+    dec ecx
+    jnz sf1_bd
+    inc dword ptr [esp+{L_BAND}]
 sf1_hd:
     mov eax, dword ptr [esp+{L_R}]
     cmp eax, dword ptr [esp+{L_REND}]
@@ -2532,9 +2553,16 @@ sf1_x4:
     xor ebp, ebp
 sf1_px:
     mov al, byte ptr [esi+ebp]
+    cmp al, {SV_BANDC}
+    jne sf1_cmp
+    cmp byte ptr [esp+{L_BAND}], 0
+    mov eax, {SV_BANDC * 0x01010101}
+    jne sf1_put
+sf1_cmp:
     cmp al, byte ptr [ebx]
     jne sf1_skip
     mov eax, dword ptr [ecx]
+sf1_put:
     cmp dword ptr [edi+{b('KX')}], 4
     jne sf1_k3
     mov dword ptr [edx], eax

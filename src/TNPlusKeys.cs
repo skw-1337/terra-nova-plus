@@ -35,7 +35,7 @@ static partial class TNPlus
         // from the game's key card (Quick Reference Card)
         k("MOVEMENT", "fwd", "Forward", 0x11, 0, false); k("MOVEMENT", "back", "Back", 0x2D, 0, false);
         k("MOVEMENT", "turnl", "Turn left", 0x1E, 0, false); k("MOVEMENT", "turnr", "Turn right", 0x20, 0, false);
-        k("MOVEMENT", "stop", "Stop", 0x1F, 0, false); k("MOVEMENT", "sidel", "Sidestep left", 0x2C, 0, false);
+        k("MOVEMENT", "stop", "Slow walk (Stop)", 0x1F, 0, false); k("MOVEMENT", "sidel", "Sidestep left", 0x2C, 0, false);
         k("MOVEMENT", "sider", "Sidestep right", 0x2E, 0, false); k("MOVEMENT", "jump", "Jump jets", 0x39, 0, false);
         k("MOVEMENT", "crouch", "Crouch", 0x29, 0, false);
         // Shift held with a move key is the game's Bound (its key card: "SHIFT + any motion key"): a leap that way

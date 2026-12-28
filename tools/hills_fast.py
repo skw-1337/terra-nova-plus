@@ -1,4 +1,5 @@
-# The walk over the far hills in HD 1280x720, written again (EN 0x2B4A70, 0x2B4B6C, 0x2B4C78, 0x2B4D88: one routine a side
+# The walk over the far hills, written again, in every HD mode (hd720.py, hd_mod.py: the view's width and tables are read from
+# the game, so the code is the same) (EN 0x2B4A70, 0x2B4B6C, 0x2B4C78, 0x2B4D88: one routine a side
 # of a ring, FR -0x10). For each point of the side the game called the step 0x2B4428 (30 globals read and written), the
 # projection 0x2B2930, the horizon test 0x2B4780, then went through the same tests again: about 12 000 times a picture,
 # most of them for points hidden by the hills in front. Here the four sides share one loop: the running sums stay in

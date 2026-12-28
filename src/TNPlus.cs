@@ -44,15 +44,16 @@ using System.Reflection;
 [assembly: AssemblyCopyright("Copyright (c) 2026 skw-1337 - MIT License - github.com/skw-1337/terra-nova-plus")]
 [assembly: AssemblyVersion("1.2.13.0")]
 [assembly: AssemblyFileVersion("1.2.13.0")]
-[assembly: AssemblyInformationalVersion("1.2.13-beta.1")]
+[assembly: AssemblyInformationalVersion("1.2.13-beta.2")]
 [assembly: ComVisible(false)]
 
 static partial class TNPlus
 {
-    const string VERSION = "1.2.13-beta.1";
+    const string VERSION = "1.2.13-beta.2";
     const string TITLE = "Terra Nova Plus";
 
     // ------------------------------------------------------------------ options (TNPlus.ini)
+    static bool OptStartAt = false;                 // ini start_at: START AT on the launcher's first page (a cheat, like noclip)
     static bool OptFreelook = true, OptNoclip = false, OptForce400 = true, OptWide = true, OptHD = false;   // defaults = preset BEST
     static int OptDistance = 1;                     // 0 NORMAL, 1 FAR
     static bool OptStereoFix = false;                // DOSBox: swap the Sound Blaster stereo (the game's SB16 driver reverses it)
@@ -217,8 +218,8 @@ static partial class TNPlus
     // in its window of 3 sectors of 45 degrees, so near a diagonal the edge of a wider view had no cells: walls of
     // far terrain and buildings popping in and out. After the game's pass, the builder runs again for the two
     // side strips (a virtual heading, its direction vector, the strip's half-angle); their new cells (not already
-    // built, in front, inside the strip, every corner computed) are merged into the list by ring so the near-to-far
-    // order of the game's pass is kept, and the vertex numbering goes on from the game's pass (it restarted at 0 and
+    // built, in front, inside the strip, every corner computed) are put in the list with the game's, all by distance, so that no cell comes
+    // before one that can hide it, and the vertex numbering goes on from the game's pass (it restarted at 0 and
     // overwrote it). Code at 0x46A300-0x46AA16 (bit masks of the cell bitmap at 0x46A7A0), data 0x469410-0x469A00.
     // A strip cell is kept as soon as its disc (radius 0.75) touches the visible strip in front of the camera: with
     // its centre required inside the strip and 2 units ahead, near walls went missing at the screen edges.
@@ -241,12 +242,9 @@ static partial class TNPlus
             "9446000FAF15A894460029D03D000040FF7C568B15E494460085D274240FB7431283E07FC1E0070FB76B1083E57F09E889C5C1ED0383E0078A80A0A7460008042A89F82B0588944600C1E8053D100E0000731639DF740F565189DEB90800000057F3A55F" +
             "595E83C72083C320490F85F1FEFFFF2B3D907E4200C1EF05013D8C9446005F5DC389C1C1E90881E1FF0000008B148D0095460089530483C14081E1FF0000008B148D009546008913C300000000000000000000000102040810204080" },
             new[] { "0x46A7B0",
-            "608B0D8C94460089C82B0D989446000F86C001000081EC0C010000898C2408010000C1E006B9D04F2C00FFD185C00F849B010000A3E0944600BF0099460031C0B940000000F3ABA1B89446000FBF70020FBF68068B1D98944600C1E305031D907E420089" +
-            "9C24040100008B8C24080100008B3D8C944600C1E705033DE094460089BC2400010000E84B0100008807FF0485009946004783C3204975EB31C031C98B148D0099460089048D0099460001D04183F94072EA8B1D907E42008B0D98944600F7DEF7DD31FF" +
-            "891C2485C974470FBF431001F039F877120FBF431201E839F8770883C3204975E6EB2B89FAD1EA29D629D5F7DEF7DDE8DB000000F7DEF7DD39C2730642891C94EBF601D601D58D3C1283FA3F72CDD1EF8B9C240401000083FF3F730647891CBCEBF58B94" +
-            "24000100008BAC24080100000FB6028B3C8500994600FF048500994600C1E705033DE094460089DEB908000000F3A583C320424D75D689DA8B9C2404010000BD400000004D78508B04AD0099460085ED74072B04ADFC98460085C074E789D92B0CAC7411" +
-            "8D73FC8D7AFC29CB29CAC1E902FDF3A5FC8B34AD0099460029C6C1E6050335E094460089C1C1E103C1E00529C289D7F3A5EBADA1E0944600B974502C00FFD181C40C01000061C3520FBF43100FBF531229F07D02F7D829EA7D02F7DA39D07D0289D05A83" +
-            "F83F7605B83F000000C3" },
+            "608B158C9446003B15989446000F86D20000008D04D28D048500280000B9D04F2C00FFD185C00F84B9000000A3E094460089C731C0B9000A0000F3ABA1B89446000FBF70020FBF68068B1D907E42008B0D8C9446000FBF43100FBF531229F029EA0FAFC0" +
+            "0FAFD201D03DFF0900007605B8FF090000C1E0020305E0944600890783002083C70483C3204975C98B2D8C94460089E9C1E10389FB8B35907E420089F0F3A58B3DE0944600B9000A00008B17890701D083C7044975F489DE8D14AD0000000029D38B038B" +
+            "38830020B908000000F3A583C3044D75ECA1E0944600B974502C00FFD161C3" },
             new[] { "0x46A9C0",
             "8B1D109446006BDB27031DE88C4300C3" },
             new[] { "0x46A9D8",
@@ -269,12 +267,9 @@ static partial class TNPlus
             "9446000FAF15A894460029D03D000040FF7C568B15E494460085D274240FB7431283E07FC1E0070FB76B1083E57F09E889C5C1ED0383E0078A80A0A7460008042A89F82B0588944600C1E8053D100E0000731639DF740F565189DEB90800000057F3A55F" +
             "595E83C72083C320490F85F1FEFFFF2B3DE07D4200C1EF05013D8C9446005F5DC389C1C1E90881E1FF0000008B148D0095460089530483C14081E1FF0000008B148D009546008913C300000000000000000000000102040810204080" },
             new[] { "0x46A7B0",
-            "608B0D8C94460089C82B0D989446000F86C001000081EC0C010000898C2408010000C1E006B9404F2C00FFD185C00F849B010000A3E0944600BF0099460031C0B940000000F3ABA1B89446000FBF70020FBF68068B1D98944600C1E305031DE07D420089" +
-            "9C24040100008B8C24080100008B3D8C944600C1E705033DE094460089BC2400010000E84B0100008807FF0485009946004783C3204975EB31C031C98B148D0099460089048D0099460001D04183F94072EA8B1DE07D42008B0D98944600F7DEF7DD31FF" +
-            "891C2485C974470FBF431001F039F877120FBF431201E839F8770883C3204975E6EB2B89FAD1EA29D629D5F7DEF7DDE8DB000000F7DEF7DD39C2730642891C94EBF601D601D58D3C1283FA3F72CDD1EF8B9C240401000083FF3F730647891CBCEBF58B94" +
-            "24000100008BAC24080100000FB6028B3C8500994600FF048500994600C1E705033DE094460089DEB908000000F3A583C320424D75D689DA8B9C2404010000BD400000004D78508B04AD0099460085ED74072B04ADFC98460085C074E789D92B0CAC7411" +
-            "8D73FC8D7AFC29CB29CAC1E902FDF3A5FC8B34AD0099460029C6C1E6050335E094460089C1C1E103C1E00529C289D7F3A5EBADA1E0944600B9E44F2C00FFD181C40C01000061C3520FBF43100FBF531229F07D02F7D829EA7D02F7DA39D07D0289D05A83" +
-            "F83F7605B83F000000C3" },
+            "608B158C9446003B15989446000F86D20000008D04D28D048500280000B9404F2C00FFD185C00F84B9000000A3E094460089C731C0B9000A0000F3ABA1B89446000FBF70020FBF68068B1DE07D42008B0D8C9446000FBF43100FBF531229F029EA0FAFC0" +
+            "0FAFD201D03DFF0900007605B8FF090000C1E0020305E0944600890783002083C70483C3204975C98B2D8C94460089E9C1E10389FB8B35E07D420089F0F3A58B3DE0944600B9000A00008B17890701D083C7044975F489DE8D14AD0000000029D38B038B" +
+            "38830020B908000000F3A583C3044D75ECA1E0944600B9E44F2C00FFD161C3" },
             new[] { "0x46A9C0",
             "8B1D109446006BDB27031D388C4300C3" },
             new[] { "0x46A9D8",
@@ -426,29 +421,35 @@ static partial class TNPlus
         Say("Field of view unavailable: start the game from this tool (it prepares __FF.EXE)", 300, 300);
     }
 
+    // the far smooth ground brings more trees than the game has room for: not without the trees fix (TN+ opened on a game that
+    // has already shown a mission, or an unknown one)
+    static bool FarSmooth { get { return farTerrain && propsState >= 0; } }
     static int SmoothCells()
     {
-        int n = farTerrain ? SMOOTH_FAR[OptDetail] : SMOOTH_TO[OptDetail];
-        if (OptSmoothCells > 0) n = Math.Min(OptSmoothCells, farTerrain ? 48 : 24);
+        int n = FarSmooth ? SMOOTH_FAR[OptDetail] : SMOOTH_TO[OptDetail];
+        if (OptSmoothCells > 0) n = Math.Min(OptSmoothCells, FarSmooth ? 48 : 24);
         else if (adaptCells > 0) n = Math.Min(n, adaptCells);
         return n;
     }
 
-    // Small frame counter top right (HD 1280x720): the 3D frames of the last half second, drawn by the HD code in the
-    // palette colour closest to a light green (the palette changes in infrared)
+    // Small frame counter top right: the 3D frames of the last half second, in the palette colour closest to a light green (the
+    // palette changes in infrared). Drawn by the HD code (hd720.py, fps_counter.py), or without the HD by TryCounter's routine.
     static bool OptFpsCounter = true;               // ini fps_counter
     static double fpsT = -1;
     static int fpsFrames = 0;
+    static bool fpsTurn = false;
     static void FpsCounter(double now)
     {
-        if (HdPayload.FpsValue == 0 || hdState != 1) return;
-        if (!OptFpsCounter) { if (fpsT >= 0) { WriteInt(HdPayload.FpsValue, 0); fpsT = -1; } return; }
-        int frames = ReadInt(HdPayload.Frames);
+        bool low = counterState == 1 && hdState != 1;
+        uint value = low ? CounterLow.At[counterLang][0] : hdState == 1 ? HdPayload.FpsValue : 0, count = low ? value + 4 : HdPayload.Frames;
+        if (value == 0) return;
+        if (!OptFpsCounter) { if (fpsT >= 0) { WriteInt(value, 0); fpsT = -1; } return; }
+        int frames = ReadInt(count);
         if (fpsT < 0 || now - fpsT > 2.0) { fpsT = now; fpsFrames = frames; return; }
         if (now - fpsT < 0.5) return;
         double fps = (frames - fpsFrames) / (now - fpsT);
         fpsT = now; fpsFrames = frames;
-        byte[] pal = Read(HdPayload.English ? 0x44AE90u : 0x44AF40u, 768);
+        byte[] pal = Read((low ? counterLang == 0 : HdPayload.English) ? 0x44AE90u : 0x44AF40u, 768);
         if (pal == null) return;
         int best = 1, bd = int.MaxValue;
         for (int i = 1; i < 256; i++)
@@ -456,8 +457,51 @@ static partial class TNPlus
             int dr = pal[3 * i] - 96, dg = pal[3 * i + 1] - 255, db = pal[3 * i + 2] - 96, dd = dr * dr + dg * dg + db * db;
             if (dd < bd) { bd = dd; best = i; }
         }
+        int n = fps >= 1 ? (int)Math.Round(Math.Min(fps, 999)) : 0;
+        if (low)
+        {   // number, turn, colour in one word: another word each time, so that corner of the screen is copied again
+            fpsTurn = !fpsTurn;
+            WriteInt(value, n == 0 ? 0 : n | (fpsTurn ? 1 << 16 : 0) | best << 24);
+            return;
+        }
         Write(HdPayload.FpsColour, new byte[] { (byte)best });
-        WriteInt(HdPayload.FpsValue, fps >= 1 ? (int)Math.Round(fps) : 0);
+        WriteInt(value, n);
+    }
+
+    // The counter without the HD, 320x400 and 320x200 (tools/fps_counter.py): two calls of the game go through a routine of ours, which
+    // lies in one of the game's that nothing calls: no prepared executable needed, so the display Original has it too. At the menu,
+    // before the first mission (DOSBox has translated none of it yet), all of it or nothing. The demos: another program, nothing.
+    internal static int counterState = 0;                    // 0 to do, 1 in place, -1 not in this game
+    internal static int counterLang = 0;                     // 0 English, 1 French
+    static int counterTries = 0;
+    static void TryCounter()
+    {
+        if (OptHD && hdState != -1) return;                 // the HD has its own; when it cannot go in, this one takes over
+        for (int l = 0; l < CounterLow.At.Length; l++)
+        {
+            uint[] at = CounterLow.At[l];
+            byte[] room = Hex(CounterLow.New[l][0]), cur = Read(at[0], room.Length), a = Read(at[1], CounterLow.Old[0].Length / 2), b = Read(at[2], CounterLow.Old[1].Length / 2);
+            if (cur == null || a == null || b == null) return;
+            if (Same(a, Hex(CounterLow.New[l][1])) && Same(b, Hex(CounterLow.New[l][2])))
+            {   // TN+ started again on the same game
+                for (int i = 0; i < CounterLow.Vars; i++) cur[i] = room[i];
+                counterState = Same(cur, room) ? 1 : -1; counterLang = l;
+                if (counterState == 1) { WriteInt(at[0], 0); fpsT = -1; }
+                return;
+            }
+            if (!Same(a, Hex(CounterLow.Old[0])) || !Same(b, Hex(CounterLow.Old[1])) || Sha256(cur) != CounterLow.RoomSum[l]) continue;
+            if (ReadUInt(l == 0 ? HdPayloadEn.PoolVar : HdPayloadFr.PoolVar) == 0) return;       // the game is still starting
+            counterState = -1; counterLang = l; fpsT = -1;
+            if (ReadUInt(l == 0 ? HdPayloadEn.PoolMax : HdPayloadFr.PoolMax) != 0)
+            {
+                if (OptFpsCounter) Say("Frame counter unavailable: a mission already ran in this game", 0);
+                return;
+            }
+            for (int i = 0; i < at.Length; i++) Write(at[i], Hex(CounterLow.New[l][i]));          // the routine first, then the calls to it
+            counterState = 1;
+            return;
+        }
+        if (++counterTries >= 20) counterState = -1;        // (just loaded: DOS/4GW may still be relocating it)
     }
 
     // Speed fixes of the HD 1280x720 code (tools/speed_fix.py): written by the game itself at its first 3D frame, each
@@ -480,8 +524,8 @@ static partial class TNPlus
         else Say("Speed fixes: " + k + " of " + n + " on, unexpected game code for " + string.Join(", ", off.ToArray()), 300, 300);
     }
 
-    // Speed fixes of the true 16:9 848x480 HD code (tools/speed_wide.py; the mode Terra Nova Uplink runs the game in):
-    // the 1280x720 groups that need nothing of the 720 code. TN+ checks each group's bytes here and hands it over as a
+    // Speed fixes of the 640x400 and 848x480 HD code (tools/speed_wide.py): the 1280x720 groups that need
+    // nothing of the 720 code. TN+ checks each group's bytes here and hands it over as a
     // list of writes (address, length, bytes..., 0) in the HD buffer; the game copies it at the start of its next 3D
     // frame (gcopy in the HD code), so DOSBox drops what it had translated from those bytes. One group at a time, each
     // checked once copied. Off (speed_fixes = 0): nothing is handed over.
@@ -518,7 +562,7 @@ static partial class TNPlus
     static void TryNoDraw()
     {
         if (OptUnseen < 2 || noDrawState != 0 || hdState != 1 || !AllByTheClock()) return;
-        if (HdPayload.SpeedList == 0) { noDrawState = -1; Say("No-picture mode: only in the 848x480 display", 300, 300); return; }
+        if (HdPayload.Unseen == 0) { noDrawState = -1; Say("No-picture mode: only in the 848x480 display", 300, 300); return; }
         if (OptSpeedFix && !swSaid) return;                         // the speed fixes still use that place
         uint x = ReadUInt(HdPayload.XCode);
         if (x == 0 || ReadUInt(HdPayload.SpeedList) != 0) return;   // no HD buffer yet, or a list still to be copied
@@ -559,11 +603,12 @@ static partial class TNPlus
     static void SpeedWideReset() { swGroup = swOn = 0; swPending = swSaid = false; }
     static void TrySpeedWide(double now)
     {
-        if (swSaid || HdPayload.SpeedList == 0 || hdState != 1 || !OptSpeedFix) return;
+        uint listAt = lowState == 1 ? LowScreen.GpList : hdState == 1 ? HdPayload.SpeedList : 0;
+        if (swSaid || listAt == 0 || !OptSpeedFix) return;
         int L = HdPayload.English ? 0 : 1, n = SpeedWide.Names.Length;
         uint x = ReadUInt(HdPayload.XCode);
         if (x == 0) return;                                         // no HD buffer yet
-        uint buf = ((x + 0xFFF) & ~0xFFFu) + 0x1800;                // free in this mode (the 720 module's place), 2 KB
+        uint buf = lowState == 1 ? LowScreen.List : ((x + 0xFFF) & ~0xFFFu) + 0x1800;    // free in this mode (the 720 module's place), 2 KB
         for (int guard = 0; guard < 64 && swGroup < n; guard++)
         {
             uint[] at = SpeedWide.At[L][swGroup];
@@ -590,7 +635,7 @@ static partial class TNPlus
             }
             if (swPending)
             {
-                if (ReadUInt(HdPayload.SpeedList) != 0) return;     // not copied yet (no 3D frame since)
+                if (ReadUInt(listAt) != 0) return;     // not copied yet (no 3D frame since)
                 swPending = false;
                 bool there = true;
                 for (int r = 0; r < at.Length; r++)
@@ -602,7 +647,7 @@ static partial class TNPlus
             }
             if (!notNew) { swOn |= 1 << swGroup; swGroup++; continue; }   // already in place
             if (notOld) { swGroup++; continue; }                            // not the code we know: left alone
-            if (ReadUInt(HdPayload.SpeedList) != 0) return;
+            if (ReadUInt(listAt) != 0) return;
             var list = new System.IO.MemoryStream();
             for (int r = 0; r < at.Length; r++)
                 for (int k = 0; k < nw[r].Length; )
@@ -619,7 +664,7 @@ static partial class TNPlus
             if (b.Length > 0x800) { swGroup++; continue; }
             Write(buf, b);
             if (!Same(Read(buf, b.Length), b)) return;
-            WriteInt(HdPayload.SpeedList, (int)buf);
+            WriteInt(listAt, (int)buf);
             swPending = true; swSince = now;
             return;
         }
@@ -636,7 +681,7 @@ static partial class TNPlus
 
     static void AdaptTerrain(double now)
     {
-        if (OptTerrainFps <= 0 || OptSmoothCells > 0 || OptDetail != 2 || !farTerrain || smoothState != 1 || hdState != 1 || !haveDetail)
+        if (OptTerrainFps <= 0 || OptSmoothCells > 0 || OptDetail != 2 || !FarSmooth || smoothState != 1 || hdState != 1 || !haveDetail)
             return;
         if (ringGuardState != 1) return;                // a shorter ring written while the game draws: only with the guard
         int max = SMOOTH_FAR[2], min = SMOOTH_TO[2], cur = adaptCells > 0 ? adaptCells : max;
@@ -996,7 +1041,7 @@ static partial class TNPlus
     // rocks) is only collected within 20 terrain cells, whatever the game's detail setting, and units and
     // buildings have a range per type loaded with each mission (20 cells for PBAs and units, up to 90 for some
     // buildings). Before raising them, the fixed limits that more objects would hit are lifted: the per-frame
-    // object list (400 -> 1200 entries, two of its writers have no overflow check), the side buckets of the
+    // list and numbers (TryPropsFix: nothing here goes in without it), the side buckets of the
     // entity walk (emptied up to 128 instead of the 3rd terrain ring) and the 120-row cap of that walk.
     // Ranges are kept at 120 cells at most (the side buckets hold 128). FAR: scenery 30, ranges x2; MAX: 48, x3.
     // The game also draws every plant that stands on its smooth ground, however far (281 objects on one view with that
@@ -1006,9 +1051,6 @@ static partial class TNPlus
     // Measured (HD, 500000 cycles): 17 -> 48 objects drawn on the same view, 66 -> 63.5 fps.
     struct CodePatch { public uint Fr, En; public string Old, OldEn, New; }
     static readonly CodePatch[] OBJ_PATCHES = {
-        new CodePatch { Fr = 0x2A0F1C, En = 0x2A0F2C, Old = "B8C0120000", OldEn = "B8C0120000", New = "B840380000" },
-        new CodePatch { Fr = 0x2A14E2, En = 0x2A14F2, Old = "663D9001", OldEn = "663D9001", New = "663DB004" },
-        new CodePatch { Fr = 0x2A16CC, En = 0x2A16DC, Old = "6681F99001", OldEn = "6681F99001", New = "6681F9B004" },
         new CodePatch { Fr = 0x2B3B16, En = 0x2B3B26, Old = "3B0570CB4300", OldEn = "3B05C0CA4300", New = "3D8000000090" },
         new CodePatch { Fr = 0x2B584C, En = 0x2B585C, Old = "83F978", OldEn = "83F978", New = "83F97F" },
         new CodePatch { Fr = 0x2B55F7, En = 0x2B5607, Old = "66A138CC4300", OldEn = "66A188CB4300", New = "" },   // scenery radius
@@ -1024,9 +1066,59 @@ static partial class TNPlus
         return b;
     }
 
+    // The game froze in places with a lot of trees: it numbers the props of a picture (trees, bushes, rocks) and keeps two
+    // tables of 1024 for them without a check. Past that it wrote over the list of what it draws, then walked that list for
+    // ever. Its own distance stays under; Object distance and the smooth ground, which bring many more, do not. Now 8192
+    // props and 3400 objects a picture (400 in the game), and nothing written past them (tools/props_fix.py). The picture is
+    // the same, but for trees that went missing in such places. Always on, whatever Object distance says: the smooth ground
+    // alone can bring that many. All seven places or none, and only where that code has not run yet: DOSBox would keep
+    // some of the old one, with other sizes. It takes 59 KB more of the memory the game sets aside for a picture: it needs
+    // the prepared exe (1.5 MB; the game's own 312 KB have no such room left).
+    static int propsState = 0;                      // 0 to do, 1 on, -1 unavailable
+    static readonly uint[] PROPS_LIST = { 0x420140, 0x4201F0 };   // where the game notes each picture's list: 0 until its first 3D picture, English / French
+    static readonly uint[] POOL_SIZE = { 0x43E2A8, 0x43E358 };    // that memory's size, 0 until the game has taken it
+    static void TryPropsFix()
+    {
+        for (int l = 0; l < PropsFix.At.Length; l++)
+        {
+            bool all = true, known = true;
+            for (int i = 0; i < PropsFix.At[l].Length; i++)
+            {
+                byte[] nw = Hex(PropsFix.New[l][i]), cur = Read(PropsFix.At[l][i], nw.Length);
+                if (cur == null || cur.Length < nw.Length) return;
+                if (Same(cur, nw)) continue;
+                all = false;
+                if (Sha256(cur) != PropsFix.SeenSum[l][i]) { known = false; break; }
+            }
+            if (!known) continue;
+            if (!all)
+            {
+                uint pool = ReadUInt(POOL_SIZE[l]);
+                if (pool == 0) return;
+                if (pool < 0x100000) { propsState = -1; return; }
+                int starts; pidGames.TryGetValue(gamePid, out starts);
+                if (!InPlaceSafe() && (starts > 1 || ReadUInt(PROPS_LIST[l]) != 0)) break;
+                for (int i = 0; i < PropsFix.At[l].Length; i++) Write(PropsFix.At[l][i], Hex(PropsFix.New[l][i]));
+                Say("Trees fix ON: no more freeze in places with a lot of trees", 0);
+            }
+            propsState = 1;
+            return;
+        }
+        propsState = -1;
+        Say("Trees fix unavailable: unexpected game code, or a game that was already running", 300, 300);
+    }
+
     // code part, at the main menu (like the other fixes)
     static void TryObjDist()
     {
+        if (propsState == 0) TryPropsFix();
+        if (propsState == 0) return;                // the game's memory is not ready yet
+        if (propsState < 0)
+        {
+            objState = -1;
+            Say("Object distance unavailable: it needs the trees fix and the prepared __FF.EXE", 300, 300);
+            return;
+        }
         int radius = OptObjDist == 1 ? 30 : SMOOTH_FAR[2];
         for (int lang = 0; lang < 2; lang++)
         {
@@ -1169,6 +1261,7 @@ static partial class TNPlus
     static void Main(string[] args)
     {
         Console.Title = TITLE + " " + VERSION;
+        if (L13.Early(args)) return;                // the new window's own check: nothing read, nothing written
         HdPayload.Use(false, false);
         LoadSettings();
         onClose = ev => { Release(); return false; };
@@ -1186,6 +1279,11 @@ static partial class TNPlus
             if (Launch()) Run();
             return;
         }
+        // the window (Launcher13.cs) starts the game by a second TNPlus.exe: --play, or --attach for a game that runs.
+        // --old-window: the one of 1.2
+        if (Array.IndexOf(args, "--play") >= 0) { Environment.ExitCode = L13.Child(false, args); return; }
+        if (Array.IndexOf(args, "--attach") >= 0) { Environment.ExitCode = L13.Child(true, args); return; }
+        if (!consoleMenu && Array.IndexOf(args, "--old-window") < 0) { L13.Window(args); return; }
         while (consoleMenu ? Menu() : GuiMenu()) Run();   // back to the menu when a game started from it closes
     }
 
@@ -1595,6 +1693,35 @@ static partial class TNPlus
         catch { }
     }
 
+    // "The game's own" picked: the three lines above as they were before TN+ wrote its own (TN.CFG.tnplus-original). Once, when
+    // it is picked, and only while they are still what TN+ wrote: what the player set in the game since then is his
+    static readonly string[] MUSIC_LINES = { "midi_num", "midi_io", "midi_extra" };
+    static void OwnMusicBack(string game)
+    {
+        if (!IsInstall(game)) return;
+        foreach (string d in TARGET_DIRS)
+            try
+            {
+                string cfg = Path.Combine(game, d, "TN.CFG"), kept = cfg + ".tnplus-original";
+                if (!File.Exists(cfg) || !File.Exists(kept)) continue;
+                List<string> now = new List<string>(File.ReadAllLines(cfg)), first = new List<string>(File.ReadAllLines(kept));
+                Func<List<string>, string, int> at = (l, k) => l.FindIndex(x => x.Trim().StartsWith(k + " "));
+                Func<string, string> val = k => { int i = at(now, k); return i < 0 ? "" : now[i].Trim().Substring(k.Length).Trim(); };
+                bool roland = val("midi_num") == "12" && val("midi_io") == "816" && val("midi_extra") == "1";
+                if (!roland && val("midi_num") != "3") continue;
+                foreach (string k in MUSIC_LINES)
+                {
+                    if (!roland && k != "midi_num") continue;      // (FM: only that one was changed)
+                    int i = at(now, k), j = at(first, k);
+                    if (i >= 0 && j >= 0) now[i] = first[j];
+                    else if (i >= 0) now.RemoveAt(i);
+                    else if (j >= 0) now.Add(first[j]);
+                }
+                File.WriteAllLines(cfg, now.ToArray());
+            }
+            catch { }
+    }
+
     // AWE32: the game's FF.SBK and the AWE32 ROM turned into a SoundFont 2 for DOSBox's FluidSynth (see AweBank.cs),
     // rebuilt at each launch. Without the ROM (awe32.raw next to TNPlus.exe) the choice does not exist.
     static string AweRom()
@@ -1697,9 +1824,12 @@ static partial class TNPlus
     static string OnOff(bool b) { return b ? "[ON]" : "[off]"; }
     static string Line(string key, string label, string value) { return "  " + key + "  " + label.PadRight(50) + value; }
 
+    // a character that no path can have (a quote or a < typed in game_dir, a damaged file): the program would fall over it
+    static bool BadPath(string dir) { return dir.IndexOfAny(Path.GetInvalidPathChars()) >= 0; }
+
     static bool IsInstall(string dir)
     {
-        return dir != "" && File.Exists(Path.Combine(dir, "_DOSBOX", "dosbox-staging.exe"))
+        return dir != "" && !BadPath(dir) && File.Exists(Path.Combine(dir, "_DOSBOX", "dosbox-staging.exe"))
             && File.Exists(Path.Combine(dir, "_DOSBOX", "dosbox_terranova_windows.conf"));
     }
 
@@ -1710,7 +1840,7 @@ static partial class TNPlus
     static string oldGogDir = "";
     static bool IsOldGog(string dir)
     {
-        return dir != "" && !IsInstall(dir) && (File.Exists(Path.Combine(dir, "TN", "__FF.EXE"))
+        return dir != "" && !BadPath(dir) && !IsInstall(dir) && (File.Exists(Path.Combine(dir, "TN", "__FF.EXE"))
             || File.Exists(Path.Combine(dir, "dosboxTerraNova.conf")));
     }
 
@@ -1726,6 +1856,7 @@ static partial class TNPlus
     static string[] InstallProblem(string dir)
     {
         if (IsInstall(dir)) return null;
+        if (BadPath(dir)) return new[] { "Windows can't read this as a folder: " + dir.Replace('\0', ' '), "game_dir must be the game's folder, without quotes or anything after it" };
         if (!Directory.Exists(dir)) return new[] { "this folder does not exist: " + dir, "game_dir must be the game's folder, the one that holds TNOVA and _DOSBOX" };
         string db = Path.Combine(dir, "_DOSBOX");
         bool exe = File.Exists(Path.Combine(db, "dosbox-staging.exe"));
@@ -1929,7 +2060,7 @@ static partial class TNPlus
         hdExeReady = false;
         // changed game keys too (the default ones as well: Previous target leaves freelook's Y): their code and
         // tables go in the free area of the prepared exe
-        if ((OptHD || OptDetail > 0 || OptFov > 0 || OptWide || GameKeys.Exists(g => g.Moved)) && !demo)
+        if ((OptHD || OptDetail > 0 || OptFov > 0 || OptWide || OptObjDist > 0 || GameKeys.Exists(g => g.Moved)) && !demo)
         {
             string why;
             hdExeReady = PrepareExeForHd(out why);
@@ -2016,7 +2147,7 @@ static partial class TNPlus
         int vkDist = (int)MapVirtualKey((uint)ScanDistance, 1), vkOptions = (int)MapVirtualKey(0x18, 1);
         bool prevSt = false;
         int vkStereo = (int)MapVirtualKey((uint)ScanStereo, 1);
-        double lastHd = -10, lastHit = -10, lastPhys = -10, lastObj = -10, lastKeys = 0, lastCave = -10, lastMenu = -10, lastRun = 0;
+        double lastHd = -10, lastHit = -10, lastPhys = -10, lastObj = -10, lastKeys = 0, lastCave = -10, lastMenu = -10, lastRun = 0, lastCounter = -10;
         // mouse binds (by MOUSE_NAMES index): state seen last pass, command pressed, wheel taps
         int nb = MOUSE_NAMES.Length;                // mouse buttons, wheel notches, then the extended keys
         bool[] mbPrev = new bool[nb], mbPulse = new bool[nb];
@@ -2071,8 +2202,8 @@ static partial class TNPlus
                     SpanGameLeft();
                     RunGameLeft();
                     freelook = noclip = false; blocks.Clear(); frozen = false; Unclip();
-                    columnState = 0; hitFixState = 0; physFixState = 0; jetsState = 0; smokeState = 0; skyFixState = 0; droneFixState = 0; soundFixState = 0; pauseFixState = 0; clockFixState = 0; skyPicState = 0; uiFixState = 0; zoomFixState = 0; retraceState = 0; turretFixState = 0; descrFixState = 0; ashfordState = 0; fillerFixState = 0; irFixState = 0; viewFixState = 0; affineState = 0; smallState = 0; presentState = 0; objState = 0; objWritten = null; smoothState = 0; fovState = 0;
-                    ringGuardState = 0; groundState = 0; groundEntry = 0; outlineState = 0; walkState = 0;
+                    columnState = 0; hitFixState = 0; physFixState = 0; jetsState = 0; smokeState = 0; skyFixState = 0; droneFixState = 0; bracketsState = 0; rainState = 0; soundFixState = 0; pauseFixState = 0; clockFixState = 0; skyPicState = 0; uiFixState = 0; zoomFixState = 0; retraceState = 0; turretFixState = 0; descrFixState = 0; ashfordState = 0; fillerFixState = 0; irFixState = 0; viewFixState = 0; affineState = 0; smallState = 0; presentState = 0; propsState = 0; objState = 0; objWritten = null; smoothState = 0; fovState = 0;
+                    ringGuardState = 0; groundState = 0; groundEntry = 0; outlineState = 0; walkState = 0; lowState = 0; lowHills = false; counterState = 0; counterTries = 0;
                     keysState = 0; keysActive = false;
                     hdEarly = 0; menuState = 0; menuTries = 0; fovSince = DateTime.MinValue;
                     if (hdState == 1 || launched == null) hdState = 0;   // game left (back to the edition's menu too, edition_menu = 1):
@@ -2095,11 +2226,14 @@ static partial class TNPlus
                 if (menuState == 0 && MenusFor(gamePid) && now - lastMenu > 0.05) { lastMenu = now; TryMenuWide(); }
                 else if (menuState == 1 && now - lastMenu > 1) { lastMenu = now; MenuWideCheck(); }
                 if (OptHD && hdState == 0 && now - lastHd > 0.5) { lastHd = now; TryHdInject(); }
+                if (!OptHD && lowState == 0 && now - lastHd > 0.5) { lastHd = now; TryLow(); }
+                if (counterState == 0 && now - lastCounter > 0.5) { lastCounter = now; TryCounter(); }
                 if (OptHitFix && hitFixState == 0 && now - lastHit > 0.5) { lastHit = now; TryHitFix(); }
                 if (OptJets > 0 && jetsState == 0 && now - lastPhys > 0.5) TryJets();
                 if (OptPhysFix && physFixState == 0 && now - lastPhys > 0.5) { lastPhys = now; TryPhysFix(); }
                 if ((OptThickSmoke ? smokeState == 0 || smokeState == 2 : smokeState == 0 || smokeState == 1) && now - lastPhys > 0.5) TrySmoke();
                 if (OptThickSmoke && smokeState == 1 && now - lastSmoke > 0.05) { lastSmoke = now; SmokeBlend.Look(Read, Write, smokeLang, Environment.TickCount); }     // its colours
+                if (propsState == 0 && now - lastPhys > 0.5) TryPropsFix();
                 if (OptObjDist > 0 && objState == 0 && now - lastPhys > 0.5) TryObjDist();
                 if (OptDetail > 0 && smoothState == 0 && now - lastPhys > 0.5) TrySmooth();
                 if ((OptFov > 0 || WideActive() || TrueWideActive()) && fovState == 0 && now - lastPhys > 0.5) TryFov();
@@ -2111,7 +2245,7 @@ static partial class TNPlus
                     uiFixState = TryFix(UIFIX_AT, UIFIX_OLD, UIFIX_NEW, "End-of-mission freeze guard", "no more black screen when a mission ends");
                 if (now - lastCave > 0.5 && (!OptHD || hdState != 0) && ((ClockPieces() > 0 && clockFixState == 0) || zoomFixState == 0 || (quickScreen && retraceState == 0) || (OptHitFix && turretFixState == 0) ||
                     (OptPhysFix && descrFixState == 0) || columnState == 0 || fillerFixState == 0 || irFixState == 0 || irFixState == 1 || viewFixState == 0 || viewFixState == 1 ||
-                    (OptSpeedFix && affineState == 0) || smallState == 0 || presentState == 0 || groundState == 0 || ashfordState == 0 || skyFixState == 0 || droneFixState == 0 || soundFixState == 0 || (OptPauseFix && pauseFixState == 0) || (OptSkyPictures && skyPicState == 0)))
+                    (OptSpeedFix && affineState == 0) || smallState == 0 || presentState == 0 || groundState == 0 || ashfordState == 0 || skyFixState == 0 || droneFixState == 0 || bracketsState == 0 || rainState == 0 || soundFixState == 0 || (OptPauseFix && pauseFixState == 0) || (OptSkyPictures && skyPicState == 0)))
                 {
                     lastCave = now;
                     if (quickScreen && retraceState == 0) TryRetrace();
@@ -2127,7 +2261,7 @@ static partial class TNPlus
                     if (presentState == 0) TryPresent();
                     if (groundState == 0) TryGroundFast();
                     if (ashfordState == 0) TryAshfordFix();
-                    if (skyFixState == 0 || droneFixState == 0 || soundFixState == 0 || (OptPauseFix && pauseFixState == 0) || (ClockPieces() > 0 && clockFixState == 0) || (OptSkyPictures && skyPicState == 0)) TryNativeFixes();
+                    if (skyFixState == 0 || droneFixState == 0 || bracketsState == 0 || rainState == 0 || soundFixState == 0 || (OptPauseFix && pauseFixState == 0) || (ClockPieces() > 0 && clockFixState == 0) || (OptSkyPictures && skyPicState == 0)) TryNativeFixes();
                 }
                 bool plain = !Down(VK_MENU) && !Down(VK_CONTROL);   // Alt / Ctrl + key: the game's (Alt+H = hold fire)
 
@@ -2270,11 +2404,12 @@ static partial class TNPlus
                     }
                     byte[] fr = Read(aFrame, 4);
                     int w = BitConverter.ToInt16(fr, 0), h = BitConverter.ToInt16(fr, 2);
+                    int cy = ViewCentreY(w, h);
                     if (newFrame && w >= 200 && w <= 640 && h >= 200 && h <= 480)
                     {
                         byte[] c = new byte[4];
                         BitConverter.GetBytes((short)(w / 2)).CopyTo(c, 0);
-                        BitConverter.GetBytes((short)Math.Round(h * CENTRE_Y)).CopyTo(c, 2);
+                        BitConverter.GetBytes((short)cy).CopyTo(c, 2);
                         Write(aCursor, c);                      // cursor used for aiming
                         Write(aDraw, c);                        // where the reticle is drawn
                         Write(aWarp, new byte[] { 1 });         // mouse lib: push cursor to driver, skip reading
@@ -2321,6 +2456,31 @@ static partial class TNPlus
             }
             Thread.Sleep(2);
         }
+    }
+
+    // Freelook holds the reticle, which is also the point the shots go to, in the middle of the 3D view. That middle is not
+    // at one height: the cockpits' windows are not all alike and the full view (G) is much taller (its middle is at about
+    // 52% of the screen, the first cockpit's at 35%). So it is read from the main view's own canvas: where it starts in the
+    // game's screen, and its height. While a picture is being drawn in HD the canvas points to the HD buffer for a
+    // moment: such a reading is left out and the last good one stays. An unknown program: CENTRE_Y, as before.
+    static readonly uint[] VIEW_CANVAS = { 0x38FBF0, 0x38FB40 }, SCREEN_BITS = { 0x447028, 0x446F78 };   // French, English
+    static int centreY, centreH;                    // the last good reading, and the screen height it was for
+    static int ViewCentreY(int w, int h)
+    {
+        for (int l = 0; l < 2; l++)
+        {
+            uint p = Inside(VIEW_CANVAS[l], 4) ? (uint)ReadInt(VIEW_CANVAS[l]) : 0;
+            if (p < 0x100000 || !Inside(p, 60) || !Inside(SCREEN_BITS[l], 16)) continue;
+            byte[] c = Read(p, 60), s = Read(SCREEN_BITS[l], 16);
+            int row = BitConverter.ToUInt16(c, 12), cw = BitConverter.ToUInt16(c, 8), ch = BitConverter.ToUInt16(c, 10);
+            long at = (long)BitConverter.ToUInt32(c, 0) - BitConverter.ToUInt32(s, 0);
+            if (row < w || row != BitConverter.ToUInt16(s, 12) || at < 0 || cw < w / 2 || cw > w || ch < h / 4) continue;
+            if (BitConverter.ToInt32(c, 0x34) != cw << 16 || BitConverter.ToInt32(c, 0x38) != ch << 16) continue;   // half changed
+            if (at % row + cw > w || at / row + ch > h) continue;
+            centreY = (int)(at / row) + ch / 2; centreH = h;
+            break;
+        }
+        return centreH == h ? centreY : (int)Math.Round(h * CENTRE_Y);
     }
 
     static byte[] Slice(byte[] b, int from, int n) { byte[] r = new byte[n]; Array.Copy(b, from, r, 0, n); return r; }
@@ -2713,9 +2873,9 @@ static partial class TNPlus
     // in a fresh DOSBox (InPlaceSafe), where it has not run yet; attached to a running game they stay off.
     // Sound fix: an original bug that closed the game in a heavy fight, a stereo sound linked to a sound slot that does
     // not exist when the 16 are taken (tools/native_fixes.py), same rules.
-    // Sky pictures (option, on by default): the Earth over the moon base and the night planet's moon kept the pixel
-    // count they have in 320x400 whatever the display, a small egg in HD; now drawn at the angular size and the
-    // proportions they have in the game's own 320x400 view (tools/sky_pictures_fix.py), same rules as the two above.
+    // Sky pictures (option, on by default): the Earth over the moon base and the night planet's moon slid against
+    // the land and the stars as the view turned, and kept the pixel count they have in 320x400 whatever the display; now
+    // held at their place, at the size they have there (tools/sky_pictures_fix.py), same rules as the two above.
     // Pause fix (pause_fix, on by default): the game's questions ("Abort mission?") started its clock again once answered,
     // even over a pause: after a No the units stood still, then made up for all that time at once (same tool, same rules).
     // Clock fix: the armour that comes back to a suit, the health that comes back to a tank and what the jets burn are whole
@@ -2723,7 +2883,7 @@ static partial class TNPlus
     // to 50 points a second, and the jets last longer. Now the points a second of the game's own tables, at any frame rate
     // (same tool, same rules). Armour and health: ini armour_back, off for now, it changes the fights people have today.
     // With the jets by the clock (ini jets) all three, whatever armour_back says.
-    static int skyFixState = 0, droneFixState = 0, soundFixState = 0, pauseFixState = 0, clockFixState = 0, skyPicState = 0;
+    static int skyFixState = 0, droneFixState = 0, soundFixState = 0, pauseFixState = 0, clockFixState = 0, skyPicState = 0, bracketsState = 0, rainState = 0;
 
     // How many of the clock fix's three pieces are asked for, in their order: the suits' armour, the tanks' health, then what
     // the jets burn, which goes with the jets by the clock only: burning by the clock but kicking by the picture, they would
@@ -2735,10 +2895,12 @@ static partial class TNPlus
     static void TryNativeFixes()
     {
         if (!FreeAreaReady()) return;
-        if (!InPlaceSafe()) { skyFixState = droneFixState = soundFixState = pauseFixState = clockFixState = -1; if (OptSkyPictures) skyPicState = -1; return; }
+        if (!InPlaceSafe()) { skyFixState = droneFixState = bracketsState = rainState = soundFixState = pauseFixState = clockFixState = -1; if (OptSkyPictures) skyPicState = -1; return; }
         if (OptSkyPictures && skyPicState == 0) skyPicState = TrySkyPictures();
         if (skyFixState == 0) skyFixState = TryPieces(NativeFixes.SkyAt, NativeFixes.SkyOld, NativeFixes.SkyNew, "Sky fix", "the clouds no longer jump while walking");
         if (droneFixState == 0) droneFixState = TryPieces(NativeFixes.DroneAt, NativeFixes.DroneOld, NativeFixes.DroneNew, "Drone damage fix", "no more null record read when a drone is hit");
+        if (bracketsState == 0) bracketsState = TryBrackets();
+        if (rainState == 0) rainState = TryRain();
         if (soundFixState == 0) soundFixState = TryPieces(NativeFixes.SoundAt, NativeFixes.SoundOld, NativeFixes.SoundNew, "Sound fix", "no more crash when too many sounds play at once");
         if (OptPauseFix && pauseFixState == 0) pauseFixState = TryPieces(NativeFixes.PauseAt, NativeFixes.PauseOld, NativeFixes.PauseNew, "Pause fix", "a question answered No leaves the game paused");
         if (ClockPieces() > 0 && clockFixState == 0)
@@ -2746,41 +2908,83 @@ static partial class TNPlus
                 "armour comes back " + (OptJets > 0 ? "and jets burn " : "") + "at the same pace at any frame rate");
     }
 
-    // The game sizes a sky picture in the pixels of its own 320x400 display (51 x 82 for a 51 x 41 picture, see
-    // tools/sky_pictures_fix.py), whatever TN+ shows. Factors that give it back the angles it covers there, across and
-    // down: down, the rows per unit of tangent of the 3D compared with 320x400 (v: the field of view's zoom factor k,
-    // the stretched 16:9 camera's x4/3, 1280x720's 1.5 x the lines); across, the same angle in pixels of this display,
-    // whose pixel is a times as tall as it is wide (320x400 on 4:3: 0.6).
-    static void SkyPicturesFactors(bool hd, bool hd720, bool trueWide, bool stretched, double k, out double rx, out double ry)
-    {
-        double v = k * (trueWide && hd720 ? 1.5 : 1) * (stretched ? 4.0 / 3 : 1);
-        int w = hd ? (trueWide ? (hd720 ? 1280 : 848) : 640) : 320, h = hd && trueWide && hd720 ? 600 : 400;
-        double a = w / (h * (trueWide || stretched ? 16.0 / 9 : 4.0 / 3));
-        rx = v * a / 0.6; ry = v;
-    }
-
-    // after the HD injection and the field of view / 16:9 set-up (what they really did in this game decides the
-    // factors); in the game's own 320x400 at its own field of view there is nothing to change and the code stays as is
+    // The game placed a sky picture with a focal length 1.1 times shorter than its 3D view's (1.56 times in TN+'s true 16:9), so
+    // it slid against the land and the stars when the view turned, and gave it a fixed number of pixels. The code written
+    // over the first part of its routine (tools/sky_pictures_fix.py) puts it where the 3D view's own matrix has it, at the
+    // size that view gives it: the same code in every display, at every field of view and zoom, nothing to work out here.
     static int TrySkyPictures()
     {
-        if (OptHD && hdState == 0) return 0;
-        if ((OptFov > 0 || WideActive() || TrueWideActive()) && fovState == 0) return 0;
-        bool fov = fovState == 1, trueWide = false;
-        if (fov)
-            for (int l = 0; l < 2; l++) { byte[] hk = Read(FOV_HOOK[l], 7); if (hk != null && Same(hk, TRUE_A_NEW[l])) trueWide = true; }
-        double k = fov ? ReadInt(FOV_CAVE) / 65536.0 : 1, rx, ry;
-        if (k <= 0) k = 1;
-        bool hd = hdState == 1;
-        if (hd && trueWide && OptHd720) return 1;   // 1280x720 not checked in a game yet (its 1.5 x the lines): left as it was
-        SkyPicturesFactors(hd, OptHd720, trueWide && hd, fov && wideHooks, k, out rx, out ry);
-        if (Math.Abs(rx - 1) < 0.002 && Math.Abs(ry - 1) < 0.002) return 1;
-        string sx = Le((uint)Math.Round(rx * 65536)), sy = Le((uint)Math.Round(ry * 65536));
-        string[][] nw = new string[SkyPictures.New.Length][];
-        for (int l = 0; l < nw.Length; l++)
-            nw[l] = new[] { SkyPictures.New[l][0].Replace(Le(SkyPictures.RX), sx).Replace(Le(SkyPictures.RY), sy) };
-        return TryPieces(SkyPictures.At, SkyPictures.Old, nw, "Sky pictures fix", "the Earth and the moon at their 320x400 shape and size");
+        if (!FreeAreaReady()) return 0;
+        for (int l = 0; l < SkyPictures.At.Length; l++)
+        {
+            byte[] nw = Hex(SkyPictures.New[l]), cur = Read(SkyPictures.At[l], nw.Length), was = Read(SkyPictures.SeenAt[l], SkyPictures.SeenSize);
+            if (cur == null || was == null) return 0;
+            if (Same(cur, nw)) return 1;
+            if (Sha256(was) != SkyPictures.SeenSum[l]) continue;
+            Write(SkyPictures.At[l], nw);
+            Say("Sky pictures fix ON: the Earth and the moon stay with the land and the stars, at their 320x400 size", 0);
+            return 1;
+        }
+        Say("Sky pictures fix unavailable: unexpected game code or memory", 300, 300);
+        return -1;
     }
-    static string Le(uint v) { return BitConverter.ToString(BitConverter.GetBytes(v)).Replace("-", ""); }
+
+    // The brackets of the whole squad vanished in front of many buildings and trees: the game notes the units it draws in a
+    // list of 64 places, the far ones first, and the trees took them all, though nothing is ever done with them. Object
+    // distance MAX, which shows them three times further, made it a common sight. Now only what can carry a bracket, be
+    // clicked or be picked with the target keys is noted, and should 64 not be enough the oldest building goes, never a soldier
+    // nor the target locked (tools/brackets_fix.py). The list stays where it is, as it is: its readers need nothing. Mission
+    // code, same rules as the fixes above. The room first, then the routine that calls it.
+    static int TryBrackets()
+    {
+        for (int l = 0; l < BracketsFix.At.Length; l++)
+        {
+            bool all = true, known = true;
+            for (int i = 0; i < 2; i++)
+            {
+                byte[] nw = Hex(BracketsFix.New[l][i]), was = Read(BracketsFix.At[l][i], BracketsFix.SeenSize[i]);
+                if (was == null || was.Length < BracketsFix.SeenSize[i]) return 0;
+                byte[] cur = new byte[nw.Length]; Array.Copy(was, cur, cur.Length);
+                bool ours = Same(cur, nw);
+                if (!ours) all = false;
+                if (!ours && Sha256(was) != BracketsFix.SeenSum[l][i]) known = false;
+            }
+            if (all) return 1;
+            if (!known) continue;
+            for (int i = 0; i < 2; i++) Write(BracketsFix.At[l][i], Hex(BracketsFix.New[l][i]));
+            Say("Brackets fix ON: the squad keeps its brackets in front of many buildings and trees", 0);
+            return 1;
+        }
+        Say("Brackets fix unavailable: unexpected game code or memory", 300, 300);
+        return -1;
+    }
+
+    // The rain and the snow in HD: the game draws a drop as one point, which in HD was one of ours, too small to be seen, and
+    // nothing at all in infrared. Now each takes the room it has at 320x400, over the whole width and height of the picture, in
+    // infrared too (tools/rain_fix.py). HD only: at 320x400 the game's own drops are right. The room first, then the jump of a
+    // drop, then the one of the infrared.
+    static int TryRain()
+    {
+        if (!OptHD || hdState != 1) return -1;
+        int l = HdPayload.English ? 0 : 1;
+        string[] nw = RainFix.New[l][OptHd720 && TrueWideActive() ? 1 : 0];
+        bool all = true;
+        for (int i = 0; i < nw.Length; i++)
+        {
+            byte[] want = Hex(nw[i]), was = Read(RainFix.At[l][i], i == 0 ? RainFix.SeenSize : want.Length);
+            if (was == null) return 0;
+            byte[] cur = new byte[want.Length]; Array.Copy(was, cur, cur.Length);
+            if (Same(cur, want)) continue;
+            all = false;
+            if (i == 0 ? Sha256(was) == RainFix.SeenSum[l] : Same(was, Hex(RainFix.Old[i]))) continue;
+            Say("Rain in HD unavailable: unexpected game code or memory", 300, 300);
+            return -1;
+        }
+        if (all) return 1;
+        for (int i = 0; i < nw.Length; i++) Write(RainFix.At[l][i], Hex(nw[i]));
+        Say("Rain and snow in HD ON: as large as at 320x400, in infrared too", 0);
+        return 1;
+    }
 
     static void TryAshfordFix()
     {
@@ -2985,10 +3189,10 @@ static partial class TNPlus
     static int affineState = 0;         // 0 to do, 1 on, -1 unavailable
     static void TryAffineFix()
     {
-        if (HdPayload.XCode == 0 || hdState != 1) return;
+        if (HdPayload.XCode == 0 || (hdState != 1 && lowState != 1)) return;
         uint x = ReadUInt(HdPayload.XCode);
         if (x == 0) return;                                         // no HD buffer yet
-        uint P = ((x + 0xFFF) & ~0xFFFu) + (uint)AffineFix.Off;
+        uint P = lowState == 1 ? LowScreen.Affine : ((x + 0xFFF) & ~0xFFFu) + (uint)AffineFix.Off;
         int L = -1;
         for (int l = 0; l < AffineFix.Table.Length; l++)
         {
@@ -3505,13 +3709,19 @@ static partial class TNPlus
         }
         if (allNew && Same(Read(HdPayload.Code, HdPayload.CodeBytes.Length), HdPayload.CodeBytes))
         {
-            hdState = 1; SetUnseen(); Say(HdNow() + " already active in this game", 0); return;
+            if (OptSpeedFix && HdPayload.SpeedList != 0) LateSprites(n);
+            hdState = 1; SetUnseen(); Say(HdNow() + " already active in this game", 0);
+            if (all > n && !Same(Read(HdPayload.PatchAt[n], HdPayload.PatchNew[n].Length), HdPayload.PatchNew[n]))      // (they go in all together: the first one tells)
+                Say("Far hills speed fix not in this game: it was started without it; restart the game from this tool to have it", 0);
+            return;
         }
         string why = null;
         uint pool = allOld ? ReadUInt(HdPayload.PoolVar) : 0;
         if (allOld && pool == 0) return;               // the game has not allocated its pool yet: wait
         if (!(allOld && speedOld) && ++hdEarly < 20) return;         // just loaded: DOS/4GW may still be relocating it, look again
-        if (!allOld) why = "unsupported game version";
+        int low = HdPayload.English ? 0 : 1;                // the game was started without the HD, its speed fixes (TryLow) or its frame counter are in
+        if (!allOld && (Same(Read(LowScreen.Hook[low], 11), Hex(LowScreen.HookNew[low])) || Same(Read(CounterLow.At[low][2], 5), Hex(CounterLow.New[low][2])))) why = "this game was started without it: restart the game from this tool";
+        else if (!allOld) why = "unsupported game version";
         else if (pool != HdPayload.PoolBase)
             why = "__FF.EXE not prepared (launch the game from this tool with an HD display)";
         else if (ReadUInt(HdPayload.PoolMax) != 0)
@@ -3526,7 +3736,7 @@ static partial class TNPlus
         Write(HdPayload.Code, HdPayload.CodeBytes);
         if (!speedOld) { all = n; Say("Far hills and sprites speed fix unavailable: unexpected game code", 0); }      // all of them or none, the HD without them
         for (int i = 0; i < all; i++) Write(HdPayload.PatchAt[i], HdPayload.PatchNew[i]);
-        if (OptSpeedFix && OptHd720 && TrueWideActive()) TryStrips(ExeLanguage(GameDir) == "English" ? 1 : 0);
+        if (OptSpeedFix) TryCells(HdPayload.English ? 1 : 0, OptHd720 && TrueWideActive());
         WriteInt(HdPayload.Smoothing, 0);               // the HD smoothing: left in the payload, no longer offered
         WriteInt(HdPayload.HudFilter, 0);              // Scale2x HUD: left in the payload, no longer offered
         if (HdPayload.HudStretch != 0) WriteInt(HdPayload.HudStretch, OptWideHud ? 1 : 0);
@@ -3539,7 +3749,102 @@ static partial class TNPlus
         Say(HdNow() + " ready: missions in 320x400 will be in HD", 1000);
     }
 
-    // The near ground's cells and corners, the same work in every view (1280x720, tools/strips_fast.py): written with the HD patches,
+    // 640x400 and 848x480, TN+ opened again with speed_fixes turned on in between: the loops of trees and sprites were left out at
+    // the menu. Their place is a routine nothing calls, so it can still take them: DOSBox has translated nothing there. Only
+    // that one (the other patches of the list may be over code that has run), and only over the bytes we know.
+    static void LateSprites(int from)
+    {
+        int k = Array.IndexOf(SpeedWide.Names, "sprites");
+        int i = k < 0 ? -1 : Array.IndexOf(HdPayload.PatchAt, SpeedWide.At[HdPayload.English ? 0 : 1][k][0]);
+        if (i < from) return;
+        byte[] cur = Read(HdPayload.PatchAt[i], HdPayload.PatchNew[i].Length);
+        if (cur != null && Sha256(cur) == HdPayload.PatchWas[i - from]) Write(HdPayload.PatchAt[i], HdPayload.PatchNew[i]);
+    }
+
+    // The speed fixes on the game's own 320x400 screen (displays Original and Sharp), without the HD (tools/low_screen.py): the same
+    // rewrites and routines as with it, each checked in its own way, so the same picture. Two things were missing: somebody to copy the
+    // groups of TrySpeedWide into the game's code (a call where the game draws a 3D view, at the place the HD hooks) and room for the
+    // rebuilt routines (the HD's own, empty here). At the menu, before the first mission, like the HD. Only the full game whose
+    // executable was prepared has that room: nothing for the demos, for another executable, or with speed_fixes = 0.
+    internal static int lowState = 0;                        // 0 to do, 1 in place, -1 unavailable
+    static bool lowHills = false;                           // the far hills' walk and the sprites' loops are ours
+    static void TryLow()
+    {
+        if (OptHD || !OptSpeedFix) { lowState = -1; return; }
+        if (!FreeAreaReady()) return;
+        bool english = ReadUInt(HdPayloadEn.PoolVar) == HdPayloadEn.PoolBase;
+        int L = english ? 0 : 1;
+        uint[] at = english ? HdPayloadEn720.PatchAt : HdPayloadFr720.PatchAt;      // the far hills, the trees and sprites: the same bytes in every display
+        byte[][] was = english ? HdPayloadEn720.PatchOld : HdPayloadFr720.PatchOld, nw = english ? HdPayloadEn720.PatchNew : HdPayloadFr720.PatchNew;
+        string[] sum = english ? HdPayloadEn720.PatchWas : HdPayloadFr720.PatchWas;
+        int from = english ? HdPayloadEn720.PatchSpeed : HdPayloadFr720.PatchSpeed;
+        byte[] hook = Read(LowScreen.Hook[L], LowScreen.HookOld.Length / 2);
+        if (hook == null) return;
+        bool there = Same(hook, Hex(LowScreen.HookNew[L]));
+        lowState = -1;
+        if (there)                                          // TN+ started again on the same game
+        {
+            for (int i = 0; i < LowScreen.At[L].Length; i++)
+            {
+                byte[] c = Hex(LowScreen.New[L][i]);
+                there &= Same(Read(LowScreen.At[L][i], c.Length), c);
+            }
+            if (!there || ReadUInt(IrFix.XCode) != LowScreen.Page) { Say("Speed fixes unavailable: unexpected game code", 0); return; }
+            lowHills = Same(Read(at[from], nw[from].Length), nw[from]);
+        }
+        else
+        {
+            if (!Same(hook, Hex(LowScreen.HookOld))) { Say("Speed fixes unavailable: unexpected game code", 0); return; }
+            if (ReadUInt(english ? HdPayloadEn.PoolMax : HdPayloadFr.PoolMax) != 0) { Say("Speed fixes unavailable: a mission already ran in this game", 0); return; }
+            if (!AllZero(Read(LowScreen.From, (int)(LowScreen.To - LowScreen.From)))) { Say("Speed fixes unavailable: their memory area is not free", 0); return; }
+            lowHills = true;
+            for (int i = from; i < at.Length; i++)
+            {
+                byte[] cur = Read(at[i], nw[i].Length);
+                lowHills &= sum[i - from] == null ? Same(cur, was[i]) : cur != null && Sha256(cur) == sum[i - from];
+            }
+            for (int i = 0; i < LowScreen.At[L].Length; i++) Write(LowScreen.At[L][i], Hex(LowScreen.New[L][i]));
+            if (lowHills) for (int i = from; i < at.Length; i++) Write(at[i], nw[i]);
+            else Say("Far hills and sprites speed fix unavailable: unexpected game code", 0);      // all of them or none
+            TryCells(english ? 1 : 0, false);
+            WriteInt(IrFix.XCode, (int)LowScreen.Page);     // TryIrFix, TryViewFix and TryAffineFix find their room there
+            Write(LowScreen.Hook[L], Hex(LowScreen.HookNew[L]));
+        }
+        HdPayload.Use(english, false);                      // (the addresses that do not depend on the display)
+        SpeedWideReset();
+        lowState = 1;
+    }
+
+    // The near ground's cells, in every display (320x400 without the HD: TryLow). own: 1280x720, where the walks come with the ground's own drawer (TryGroundFast)
+    static void TryCells(int lang, bool own)
+    {
+        TryStrips(lang);
+        walksState = 0;
+        if (!own) TryWalks(lang);
+    }
+
+    // The two walks over those cells and the outline test (every display but 1280x720, tools/walks_fast.py): the same as in 1280x720,
+    // without what changes a point there, in two routines of the game that nothing calls. The game's two walks begin with a jump to them.
+    // What they rely on is checked as for 1280x720 (WalkAddresses), and must be where the code was made for; else the game's own go on.
+    internal static int walksState = 0;                      // 0 not looked at, 1 on, -1 unavailable
+    static void TryWalks(int lang)
+    {
+        walksState = -1;
+        uint[] at = new uint[GroundFast.Names.Length];
+        bool ok = WalkAddresses(WalksFast.Near[lang], at);
+        for (int i = 0; ok && i < GroundFast.WalkNames.Length; i++)
+            ok = at[Array.IndexOf(GroundFast.Names, GroundFast.WalkNames[i])] == WalksFast.Made[lang][i];
+        for (int i = 0; ok && i < WalksFast.SeenSize.Length; i++)
+        {
+            byte[] cur = Read(WalksFast.SeenAt[lang][i], WalksFast.SeenSize[i]);
+            ok = cur != null && Sha256(cur) == WalksFast.SeenSum[lang][i];
+        }
+        if (!ok) { Say("Ground walks speed fix unavailable: unexpected game code", 0); return; }
+        for (int i = 0; i < WalksFast.New[lang].Length; i++) Write(WalksFast.At[lang][i], Hex(WalksFast.New[lang][i]));      // the code first, then the jumps to it
+        walksState = 1;
+    }
+
+    // The near ground's cells and corners, the same work in every view (every display, tools/strips_fast.py): written with the HD patches or TryLow,
     // before the first mission, over the game's own spans. The code there is known by its SHA-256 (as the prepared exe has it):
     // anything else and none of it is written, the game's own goes on.
     internal static int stripsState = 0;                     // 0 not looked at, 1 on, -1 unavailable
@@ -3805,7 +4110,7 @@ static partial class TNPlus
     static int SmoothReach()
     {
         if (OptDetail <= 0 || smoothState != 1) return 0;
-        return OptSmoothCells > 0 ? SmoothCells() : farTerrain ? SMOOTH_FAR[OptDetail] : SMOOTH_TO[OptDetail];
+        return OptSmoothCells > 0 ? SmoothCells() : FarSmooth ? SMOOTH_FAR[OptDetail] : SMOOTH_TO[OptDetail];
     }
 
     // ------------------------------------------------------------------ game helpers
@@ -3908,6 +4213,7 @@ static partial class TNPlus
     {
         try { if (frozen && hProc != IntPtr.Zero) Write(aFreeze, new byte[] { 0 }); } catch { }
         try { if (keysState == 1 && hProc != IntPtr.Zero) { WriteInt(KB_ACTIVE, 0); keysActive = false; } } catch { }   // the game's keys back as they are
+        try { if (hProc != IntPtr.Zero && fpsT >= 0) { if (hdState == 1) WriteInt(HdPayload.FpsValue, 0); else if (counterState == 1) WriteInt(CounterLow.At[counterLang][0], 0); fpsT = -1; } } catch { }   // no number that stands still
         try { RunEnd(); } catch { }                                                                                     // its own pace and its Bound
         frozen = false; ClipCursorOff(IntPtr.Zero); clipped = false;
     }
@@ -4221,13 +4527,43 @@ static partial class TNPlus
         return "scancode 0x" + scan.ToString("X2");
     }
 
+    // the ini's lines that this version does not know (written by a newer one, or by hand): kept, at the end of the file
+    static readonly List<string> UnknownIni = new List<string>();
+    static bool IniSaveFailed = false;              // the last SaveSettings could not write the file (the window says so)
+
+    // TNPlus.ini is there and could not be read (another program holds it, Windows refuses): the settings are not the player's,
+    // so nothing is written over his (SaveSettings) until it could be read
+    static bool IniUnread = false;
+    static int IniTries = 10;                       // (a program that saves it holds it for a moment only)
+    static string[] ReadIni()
+    {
+        for (int i = 1; ; i++)
+            try
+            {
+                List<string> l = new List<string>();
+                using (StreamReader r = new StreamReader(new FileStream(IniPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)))
+                    for (string s; (s = r.ReadLine()) != null; ) l.Add(s);
+                return l.ToArray();
+            }
+            catch (Exception e)
+            {
+                if (i < IniTries && e is IOException) { Thread.Sleep(100); continue; }
+                Console.WriteLine("TNPlus.ini could not be read, the default settings are used: " + e.Message);
+                return null;
+            }
+    }
+
     static void LoadSettings()
     {
-        if (!File.Exists(IniPath)) { ResolveToolClashes(); SaveSettings(); return; }
+        IniUnread = false;
+        if (!File.Exists(IniPath)) { UnknownIni.Clear(); ResolveToolClashes(); SaveSettings(); return; }
+        string[] ini = ReadIni();
+        if (ini == null) { IniUnread = true; ResolveToolClashes(); ApplyDisplay(); return; }
+        UnknownIni.Clear();
         bool haveDisplay = false, oldForce = false, oldHd = false, oldDisplay = false;
         int speedVer = 0, keysVer = 0;
         bool sawKeys = false, sawFreelook = false, sawCentre = false;      // (see the keys' version 4, below)
-        foreach (string line in File.ReadAllLines(IniPath))
+        foreach (string line in ini)
         {
             string l = line.Trim();
             if (l.StartsWith(";") || !l.Contains("=")) continue;
@@ -4238,12 +4574,13 @@ static partial class TNPlus
                 if (k.StartsWith("key_") || k.StartsWith("keys_")) sawKeys = true;
                 if (k == "key_freelook") sawFreelook = true;
                 if (k == "key_game_centre") sawCentre = true;
-                if (k.StartsWith("key_game_")) { ParseGameKey(k.Substring(9), v); continue; }
-                if (k.StartsWith("mouse_")) { ParseMouse(k.Substring(6), v); continue; }
+                if (k.StartsWith("key_game_")) { if (FindGameKey(k.Substring(9)) == null) UnknownIni.Add(l); ParseGameKey(k.Substring(9), v); continue; }
+                if (k.StartsWith("mouse_")) { if (FindGameKey(k.Substring(6)) == null && Array.IndexOf(TOOL_IDS, k.Substring(6)) < 0) UnknownIni.Add(l); ParseMouse(k.Substring(6), v); continue; }
                 switch (k)
                 {
                     case "freelook": OptFreelook = v != "0"; break;
                     case "noclip": OptNoclip = v != "0"; break;
+                    case "start_at": OptStartAt = v != "0"; break;
                     case "view_distance": OptDistance = v.ToUpperInvariant() == "MAX" ? 1 : Math.Max(0, Array.IndexOf(DIST_NAMES, v.ToUpperInvariant())); break;
                     case "terrain_detail": OptDetail = Math.Max(0, Array.IndexOf(DETAIL_NAMES, v.ToUpperInvariant())); break;
                     case "force_320x400": oldForce = v != "0"; oldDisplay = true; break;
@@ -4299,6 +4636,7 @@ static partial class TNPlus
                     case "key_distance": ScanDistance = Convert.ToInt32(v, 16); break;
                     case "sound": Sound = v != "0"; break;
                     case "game_dir": GameDir = v.Trim('"').Trim(); break;   // quotes (Explorer's "Copy as path"): a Windows path has none
+                    default: if (k != "") UnknownIni.Add(l); break;
                 }
             }
             catch { Console.WriteLine("Ignored bad setting: " + l); }
@@ -4325,11 +4663,25 @@ static partial class TNPlus
         ApplyDisplay();
     }
 
+    // written beside the file, then put in its place in one move: a full disk or a power cut never leaves half of the player's
+    // settings and keys (the window writes them at every change). A folder that takes no new file: written in place, as before
+    static void WriteIni(string text)
+    {
+        if (File.Exists(IniPath) && (File.GetAttributes(IniPath) & FileAttributes.ReadOnly) != 0) throw new UnauthorizedAccessException();
+        string part = IniPath + ".new";
+        try { File.WriteAllText(part, text); }
+        catch (UnauthorizedAccessException) { File.WriteAllText(IniPath, text); return; }
+        catch { try { File.Delete(part); } catch { } throw; }
+        try { L13.MoveOne(part, IniPath, true, false); }
+        catch { try { File.Delete(part); } catch { } throw; }
+    }
+
     static void SaveSettings()
     {
+        if (IniUnread) { IniSaveFailed = true; return; }
         try
         {
-            File.WriteAllText(IniPath,
+            WriteIni(
                 "; Terra Nova Plus settings (the menu at start-up edits the first part)\r\n" +
                 "; ORIGINAL, 320X400 or HD (640x400, 848x480 with widescreen = 2, 1280x720 with widescreen = 3; falls back to 320x400 where it is not available)\r\ndisplay = " + DISPLAY_NAMES[Display] + "\r\n" +
                 "; GAME, DEMO 1 or DEMO 2\r\nlaunch = " + TARGET_NAMES[LaunchTarget] + "\r\n" +
@@ -4337,6 +4689,7 @@ static partial class TNPlus
                 "; full game: 1 = no Looking Glass logo and no opening film at the start, straight to the main menu\r\nskip_intro = " + (OptSkipIntro ? 1 : 0) + "\r\n" +
                 "freelook = " + (OptFreelook ? 1 : 0) + "\r\n" +
                 "noclip = " + (OptNoclip ? 1 : 0) + "\r\n" +
+                "; 1 = START AT on the launcher's first page: any mission of the campaign, and the 1996 demos (a cheat)\r\nstart_at = " + (OptStartAt ? 1 : 0) + "\r\n" +
                 "; Shift + a move key: 0 = the game's Bound (a leap every four strides), 1 = a run at about the same pace, no leap\r\nshift_run = " + (OptRun ? 1 : 0) + "\r\n" +
                 "; NORMAL or FAR (the fog pushed back)\r\nview_distance = " + DIST_NAMES[OptDistance] + "\r\n" +
                 "; GAME, SHARP or SHARPER (more terrain detail in the distance)\r\nterrain_detail = " + DETAIL_NAMES[OptDetail] + "\r\n" +
@@ -4345,8 +4698,8 @@ static partial class TNPlus
                 "; 3 true 16:9 in 1280x720 (3D in 1280 columns and 1.5 x the lines, needs a fast PC)\r\nwidescreen = " + WideMode() + "\r\n" +
                 "; true 16:9: 1 = cockpit and HUD stretched to the full width, 0 = centred at their proportions (black on the sides)\r\nwide_hud = " + (OptWideHud ? 1 : 0) + "\r\n" +
                 "; true 16:9: 0 = menus, briefings and their videos at their own proportions (black on the sides), 1 = stretched to the full width\r\nwide_menus = " + (OptWideMenus ? 1 : 0) + "\r\n" +
-                "; HD 1280x720: 1 = small frame counter top right\r\nfps_counter = " + (OptFpsCounter ? 1 : 0) + "\r\n" +
-                "; HD: 1 = speed fixes in the game's 3D code (same picture, fewer slow spots for DOSBox; the most in 1280x720)\r\nspeed_fixes = " + (OptSpeedFix ? 1 : 0) + "\r\n" +
+                "; 1 = small frame counter top right, in every resolution (the full game, not the demos)\r\nfps_counter = " + (OptFpsCounter ? 1 : 0) + "\r\n" +
+                "; 1 = speed fixes in the game's 3D code (same picture, fewer slow spots for DOSBox; the most in 1280x720)\r\nspeed_fixes = " + (OptSpeedFix ? 1 : 0) + "\r\n" +
                 (OptUnseen == 0 ? "" : "; for Terra Nova Uplink, which hides the game's own window: 1 = the game may leave that window as it is while nobody looks at it, 2 = it may also leave its 3D view unpainted (only with jets below, hit_fix and phys_fix: it then makes more turns a second)\r\nunseen = " + OptUnseen + "\r\n") +
                 "; HD 1280x720: 1 = the two cockpit cameras (MFD views) drawn in HD too\r\nsmall_views = " + (OptSmallViews ? 1 : 0) + "\r\n" +
                 "; HD 1280x720: 1 = no tearing (each picture shown whole, the way the game flips its own pages)\r\ntear_free = " + (OptTearFree ? 1 : 0) + "\r\n" +
@@ -4366,7 +4719,7 @@ static partial class TNPlus
                 (OptArmourBack == ARMOUR_BACK ? "" : "; the armour that comes back to every suit and tank: 1 = as fast as on a PC of 1996 whatever the frame rate, 0 = the game's way, none above 55 frames a second (jets above: always 1)\r\narmour_back = " + (OptArmourBack ? 1 : 0) + "\r\n") +
                 "; 1 = the game stays paused when you answer No to one of its questions (its clock ran on, and the units made up for it at once)\r\npause_fix = " + (OptPauseFix ? 1 : 0) + "\r\n" +
                 "; 1 = smoke grenades make a wide, thick cloud that hides whoever is behind or inside it; shots go through and open holes in it for a moment\r\nthick_smoke = " + (OptThickSmoke ? 1 : 0) + "\r\n" +
-                "; 1 = the Earth and the moon in the sky at the size and shape they have in the game's own 320x400 display (HD drew them small and narrow)\r\nsky_pictures = " + (OptSkyPictures ? 1 : 0) + "\r\n" +
+                "; 1 = the Earth and the moon stay in place in the sky, with the land and the stars, when the view turns (the game lets them slide), at the size and shape of its own 320x400 display\r\nsky_pictures = " + (OptSkyPictures ? 1 : 0) + "\r\n" +
                 "; GAME, 90, 100 or 110: horizontal field of view of the 3D view in degrees (the game: 84.5)\r\nfield_of_view = " + FOV_NAMES[OptFov] + "\r\n" +
                 "; GAME, FAR or MAX: how far bushes, trees, units and buildings are drawn\r\nobject_distance = " + OBJDIST_NAMES[OptObjDist] + "\r\n" +
                 "; 1 = terrain and objects up to the screen edges with a wider field of view or true 16:9 (beta)\r\nedge_objects = " + (OptEdge ? 1 : 0) + "\r\n" +
@@ -4390,8 +4743,10 @@ static partial class TNPlus
                 "; mouse binds (middle button, side buttons, wheel), a second bind: MID, M4, M5, WHEELUP, WHEELDOWN\r\n" +
                 MouseIni() +
                 "; 0 = no beeps\r\nsound = " + (Sound ? 1 : 0) + "\r\n" +
-                "; game folder (empty = auto-detect GOG / Steam)\r\ngame_dir = " + (GameDirSet != "" ? GameDirSet : GameDir) + "\r\n");
+                "; game folder (empty = auto-detect GOG / Steam)\r\ngame_dir = " + (GameDirSet != "" ? GameDirSet : GameDir) + "\r\n" +
+                (UnknownIni.Count == 0 ? "" : "; lines this version does not know, kept as they are\r\n" + string.Join("\r\n", UnknownIni.ToArray()) + "\r\n"));
+            IniSaveFailed = false;
         }
-        catch { }
+        catch { IniSaveFailed = true; }
     }
 }

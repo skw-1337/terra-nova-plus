@@ -210,6 +210,7 @@ static partial class TNPlus
                 w.Add(new Area("Fades", "wait for the screen", RETRACE_AT[g][2], RETRACE_OLD[g][2].Length / 2));
                 for (int i = 0; i < 3; i++) w.Add(new Area("Smooth", "buffer " + i, SMOOTH_AT[lang][i], SMOOTH_OLD[i].Length));
                 foreach (CodePatch p in OBJ_PATCHES) w.Add(new Area("ObjDist", "patch", lang == 0 ? p.Fr : p.En, (lang == 0 ? p.Old : p.OldEn).Length / 2));
+                for (int i = 0; i < PropsFix.At[g].Length; i++) w.Add(new Area("Props", "in place " + i, PropsFix.At[g][i], PropsFix.New[g][i].Length / 2));
                 w.Add(new Area("ObjDist", "range table", OBJ_TABLE[lang], 9 * 128));
                 for (int i = 0; i < SmokeCloud.At[g].Length; i++) w.Add(new Area("Smoke", "piece " + i, SmokeCloud.At[g][i], SmokeCloud.New[g][i].Length / 2));
                 for (int i = 0; i < SmokeCloud.SiteAt[g].Length; i++) w.Add(new Area("Smoke", "call " + i, SmokeCloud.SiteAt[g][i], 5));
@@ -222,7 +223,9 @@ static partial class TNPlus
                 w.Add(new Area("Sound", "in place", NativeFixes.SoundAt[g][0], NativeFixes.SoundOld[g][0].Length / 2));
                 for (int i = 0; i < 2; i++) w.Add(new Area("Pause", "in place " + i, NativeFixes.PauseAt[g][i], NativeFixes.PauseOld[g][i].Length / 2));
                 for (int i = 0; i < 3; i++) w.Add(new Area("Clock", "in place " + i, NativeFixes.ClockAt[g][i], NativeFixes.ClockOld[g][i].Length / 2));
-                w.Add(new Area("SkyPictures", "in place", SkyPictures.At[g][0], SkyPictures.Old[g][0].Length / 2));
+                w.Add(new Area("SkyPictures", "in place", SkyPictures.SeenAt[g], SkyPictures.SeenSize));
+                for (int i = 0; i < 2; i++) w.Add(new Area("Brackets", i == 0 ? "room" : "in place", BracketsFix.At[g][i], BracketsFix.SeenSize[i]));
+                for (int i = 0; i < 3; i++) w.Add(new Area("Rain", i == 0 ? "room" : "jump " + i, RainFix.At[g][i], i == 0 ? RainFix.SeenSize : RainFix.Old[i].Length / 2));
                 for (int i = 0; i < 3; i++) w.Add(new Area("Column", "in place " + i, ColumnFix.At[g][i], ColumnFix.Old[g][i].Length / 2));
                 w.Add(new Area("IR", "span entry", IrFix.SiteSpan[g], 6));
                 w.Add(new Area("IR", "affine entry", IrFix.SiteAffine[g], 6));
@@ -355,7 +358,9 @@ static partial class TNPlus
             add("NativeFixes.SoundOld", NativeFixes.SoundOld); add("NativeFixes.SoundNew", NativeFixes.SoundNew);
             add("NativeFixes.PauseOld", NativeFixes.PauseOld); add("NativeFixes.PauseNew", NativeFixes.PauseNew);
             add("NativeFixes.ClockOld", NativeFixes.ClockOld); add("NativeFixes.ClockNew", NativeFixes.ClockNew);
-            add("SkyPictures.Old", SkyPictures.Old); add("SkyPictures.New", SkyPictures.New);
+            add("SkyPictures.New", new string[][] { SkyPictures.New });
+            add("BracketsFix.New", BracketsFix.New); add("PropsFix.New", PropsFix.New);
+            add("RainFix.New, English", RainFix.New[0]); add("RainFix.New, French", RainFix.New[1]);
             add("ColumnFix.Old", ColumnFix.Old); add("ColumnFix.New", ColumnFix.New);
             add("SmokeCloud.New", SmokeCloud.New); add("SmokeCloud.Off", SmokeCloud.Off); add("SmokeCloud.SiteOld", SmokeCloud.SiteOld); add("SmokeCloud.SiteNew", SmokeCloud.SiteNew);
             add("IrFix stubs and entries", new string[][] { IrFix.OldSpan, IrFix.OldAffine, IrFix.NewSpan, IrFix.NewAffine, IrFix.CodeStubSpan, IrFix.CodeStubAffine });
@@ -635,10 +640,10 @@ static partial class TNPlus
         // ================================================================== the cave pieces (TryPieces tables)
         [Test] static void Data_Pieces_ShapesPerLanguage()
         {
-            string[] names = { "TurretFix", "DescramblerFix", "AshfordFix", "FillerFix", "NativeFixes.Sky", "NativeFixes.Drone", "NativeFixes.Sound", "NativeFixes.Pause", "NativeFixes.Clock", "SkyPictures", "ColumnFix" };
-            uint[][][] ats = { TurretFix.At, DescramblerFix.At, AshfordFix.At, FillerFix.At, NativeFixes.SkyAt, NativeFixes.DroneAt, NativeFixes.SoundAt, NativeFixes.PauseAt, NativeFixes.ClockAt, SkyPictures.At, ColumnFix.At };
-            string[][][] olds = { TurretFix.Old, DescramblerFix.Old, AshfordFix.Old, FillerFix.Old, NativeFixes.SkyOld, NativeFixes.DroneOld, NativeFixes.SoundOld, NativeFixes.PauseOld, NativeFixes.ClockOld, SkyPictures.Old, ColumnFix.Old };
-            string[][][] news = { TurretFix.New, DescramblerFix.New, AshfordFix.New, FillerFix.New, NativeFixes.SkyNew, NativeFixes.DroneNew, NativeFixes.SoundNew, NativeFixes.PauseNew, NativeFixes.ClockNew, SkyPictures.New, ColumnFix.New };
+            string[] names = { "TurretFix", "DescramblerFix", "AshfordFix", "FillerFix", "NativeFixes.Sky", "NativeFixes.Drone", "NativeFixes.Sound", "NativeFixes.Pause", "NativeFixes.Clock", "ColumnFix" };
+            uint[][][] ats = { TurretFix.At, DescramblerFix.At, AshfordFix.At, FillerFix.At, NativeFixes.SkyAt, NativeFixes.DroneAt, NativeFixes.SoundAt, NativeFixes.PauseAt, NativeFixes.ClockAt, ColumnFix.At };
+            string[][][] olds = { TurretFix.Old, DescramblerFix.Old, AshfordFix.Old, FillerFix.Old, NativeFixes.SkyOld, NativeFixes.DroneOld, NativeFixes.SoundOld, NativeFixes.PauseOld, NativeFixes.ClockOld, ColumnFix.Old };
+            string[][][] news = { TurretFix.New, DescramblerFix.New, AshfordFix.New, FillerFix.New, NativeFixes.SkyNew, NativeFixes.DroneNew, NativeFixes.SoundNew, NativeFixes.PauseNew, NativeFixes.ClockNew, ColumnFix.New };
             for (int t = 0; t < names.Length; t++)
             {
                 Eq(2, ats[t].Length, names[t] + ": two executables");
@@ -670,10 +675,10 @@ static partial class TNPlus
         // expected empty (Old = zeros), the game code as the game has it
         [Test] static void Data_Pieces_FreeAreaFirstThenHooks()
         {
-            string[] names = { "TurretFix", "DescramblerFix", "AshfordFix", "FillerFix", "NativeFixes.Sky", "NativeFixes.Drone", "NativeFixes.Sound", "NativeFixes.Pause", "NativeFixes.Clock", "SkyPictures", "ColumnFix" };
-            uint[][][] ats = { TurretFix.At, DescramblerFix.At, AshfordFix.At, FillerFix.At, NativeFixes.SkyAt, NativeFixes.DroneAt, NativeFixes.SoundAt, NativeFixes.PauseAt, NativeFixes.ClockAt, SkyPictures.At, ColumnFix.At };
-            string[][][] olds = { TurretFix.Old, DescramblerFix.Old, AshfordFix.Old, FillerFix.Old, NativeFixes.SkyOld, NativeFixes.DroneOld, NativeFixes.SoundOld, NativeFixes.PauseOld, NativeFixes.ClockOld, SkyPictures.Old, ColumnFix.Old };
-            int[] zones = { TurretFix.Zones, DescramblerFix.Zones, 2, 1, 0, 0, 0, 0, 0, 0, 0 };   // Ashford: code and text; Filler: the pixel loop
+            string[] names = { "TurretFix", "DescramblerFix", "AshfordFix", "FillerFix", "NativeFixes.Sky", "NativeFixes.Drone", "NativeFixes.Sound", "NativeFixes.Pause", "NativeFixes.Clock", "ColumnFix" };
+            uint[][][] ats = { TurretFix.At, DescramblerFix.At, AshfordFix.At, FillerFix.At, NativeFixes.SkyAt, NativeFixes.DroneAt, NativeFixes.SoundAt, NativeFixes.PauseAt, NativeFixes.ClockAt, ColumnFix.At };
+            string[][][] olds = { TurretFix.Old, DescramblerFix.Old, AshfordFix.Old, FillerFix.Old, NativeFixes.SkyOld, NativeFixes.DroneOld, NativeFixes.SoundOld, NativeFixes.PauseOld, NativeFixes.ClockOld, ColumnFix.Old };
+            int[] zones = { TurretFix.Zones, DescramblerFix.Zones, 2, 1, 0, 0, 0, 0, 0, 0 };   // Ashford: code and text; Filler: the pixel loop
             for (int t = 0; t < names.Length; t++)
                 for (int l = 0; l < 2; l++)
                     for (int i = 0; i < ats[t][l].Length; i++)
@@ -809,7 +814,11 @@ static partial class TNPlus
             Eq(-0x10, engine, "FOV_HOOK"); Eq(late, (int)PHYSFIX_AT[0] - (int)PHYSFIX_AT[1], "PHYSFIX_AT like HITFIX_AT");
             Func<uint[], int> d = a => (int)a[1] - (int)a[0];            // generated: [1] - [0] = French - English
             Eq(engine, d(new[] { NativeFixes.SkyAt[0][0], NativeFixes.SkyAt[1][0] }), "NativeFixes.SkyAt");
-            Eq(engine, d(new[] { SkyPictures.At[0][0], SkyPictures.At[1][0] }), "SkyPictures.At");
+            Eq(engine, d(SkyPictures.At), "SkyPictures.At"); Eq(engine, d(SkyPictures.SeenAt), "SkyPictures.SeenAt");
+            for (int i = 0; i < PropsFix.At[0].Length; i++) Eq(engine, d(new[] { PropsFix.At[0][i], PropsFix.At[1][i] }), "PropsFix.At, place " + i);
+            for (int i = 0; i < 2; i++) Eq(0x10, d(new[] { BracketsFix.At[0][i], BracketsFix.At[1][i] }), "BracketsFix.At, place " + i);
+            for (int i = 1; i < 3; i++) Eq(engine, d(new[] { RainFix.At[0][i], RainFix.At[1][i] }), "RainFix.At, jump " + i);
+            Ok(DataKit.Contains(Hex(BracketsFix.New[0][1]), DataKit.Le(0x35BF80)) && DataKit.Contains(Hex(BracketsFix.New[1][1]), DataKit.Le(0x35BFA0)), "BracketsFix: each game's own count of units");
             for (int i = 0; i < 3; i++) Eq(engine, d(new[] { ColumnFix.At[0][i], ColumnFix.At[1][i] }), "ColumnFix.At, place " + i);
             Eq(engine, d(new[] { ViewFix.Site[0][2], ViewFix.Site[1][2] }), "ViewFix.Site routine 2");
             Eq(ui, d(new[] { TurretFix.At[0][4], TurretFix.At[1][4] }), "TurretFix hook 4");
@@ -1160,20 +1169,12 @@ static partial class TNPlus
             Ok(DataKit.Contains(IDLEFIX2_OLD, Bytes("3D22020000")) && DataKit.Contains(IDLEFIX2_OLD, Bytes("3DDEFDFFFF")), "the game's fixed +-0x222");
         }
 
-        // object draw distance: buffer of 12-byte entries and its two limit checks agree, before and after
-        [Test] static void Data_ObjPatches_ListSizeAndLimitsAgree()
+        // object draw distance: the list's memory and its limits are the trees fix's now
+        [Test] static void Data_ObjPatches_SideBuckets()
         {
-            CodePatch list = OBJ_PATCHES[0], c1 = OBJ_PATCHES[1], c2 = OBJ_PATCHES[2];
-            Func<string, int> imm32 = h => BitConverter.ToInt32(Hex(h), 1);   // B8 imm32
-            Func<string, int, int> imm16 = (h, at) => BitConverter.ToInt16(Hex(h), at);
-            Eq(0, imm32(list.Old) % 12, "old list: whole entries"); Eq(0, imm32(list.New) % 12, "new list: whole entries");
-            Eq(400, imm32(list.Old) / 12, "400 entries"); Eq(1200, imm32(list.New) / 12, "1200 entries");
-            Eq(imm32(list.Old) / 12, imm16(c1.Old, 2), "cmp ax, limit (old)"); Eq(imm32(list.New) / 12, imm16(c1.New, 2), "cmp ax, limit (new)");
-            Eq(imm32(list.Old) / 12, imm16(c2.Old, 3), "cmp cx, limit (old)"); Eq(imm32(list.New) / 12, imm16(c2.New, 3), "cmp cx, limit (new)");
-            Eq(list.Old, list.OldEn, "the same bytes in both executables");
             // side buckets emptied up to 128: cmp eax, 0x80 in place of the game's variable (ObjDistTable caps ranges at 120)
-            Eq(0x80, BitConverter.ToInt32(Hex(OBJ_PATCHES[3].New), 1), "side buckets");
-            Eq((byte)0x90, Hex(OBJ_PATCHES[3].New)[5], "and a NOP for the 6th byte");
+            Eq(0x80, BitConverter.ToInt32(Hex(OBJ_PATCHES[0].New), 1), "side buckets");
+            Eq((byte)0x90, Hex(OBJ_PATCHES[0].New)[5], "and a NOP for the 6th byte");
         }
 
         // ================================================================== __FF.EXE (TERRAIN_EXE)
@@ -1446,23 +1447,25 @@ static partial class TNPlus
             {
                 List<uint> refs = new List<uint>();
                 foreach (string[] c in EDGE_CAVES[l]) refs.AddRange(DataKit.Refs(Hex(c[1])));
-                Ok(refs.Contains(EDGE_SIN) && refs.Contains(EDGE_MODE) && refs.Contains(0x469900), DataKit.LANG[l] + ": the caves use EDGE_SIN, EDGE_MODE and the bitmap");
+                Ok(refs.Contains(EDGE_SIN) && refs.Contains(EDGE_MODE), DataKit.LANG[l] + ": the caves use EDGE_SIN and EDGE_MODE");
             }
         }
 
-        // the merge of the edge cells (0x46A7B0): the list's own cells are moved once, from the far end, with no second list and no
-        // call for each cell; it ends before the next cave and leaves the direction flag as it found it
-        [Test] static void Data_Edge_MergeMovesTheListInPlace()
+        // the order of the near ground's cells with the side ones in (0x46A7B0): by the square of the distance, so that no cell comes
+        // before a neighbour of it nearer the eye. By square rings (up to 1.2.13 beta 1) pieces of walls near the screen's edges
+        // came and went as the view turned. It ends before the next cave.
+        [Test] static void Data_Edge_CellsByTheirDistance()
         {
             for (int l = 0; l < 2; l++)
             {
                 byte[] c = null;
                 foreach (string[] x in EDGE_CAVES[l]) if (x[0] == "0x46A7B0") c = Hex(x[1]);
                 string L = DataKit.LANG[l];
-                Ok(c != null && c.Length <= 0x46A9C0 - 0x46A7B0, L + ": the merge ends before the next cave");
-                string h = BitConverter.ToString(c).Replace("-", "");
-                int std = h.IndexOf("FDF3A5FC");
-                Ok(std > 0 && std % 2 == 0 && h.IndexOf("FDF3A5FC", std + 1) < 0, L + ": one move downwards, 'std / rep movsd / cld'");
+                Ok(c != null && c.Length <= 0x46A9C0 - 0x46A7B0, L + ": it ends before the next cave");
+                // imul eax,eax / imul edx,edx / add eax,edx / cmp eax,2559: dx * dx + dy * dy, never past the last counter
+                Ok(DataKit.Contains(c, Bytes("0FAFC00FAFD201D03DFF090000")), L + ": the key is the square of the distance");
+                Ok(2560 > 50 * 50, "one counter for each square of a distance, the 48 rings and more");
+                No(DataKit.Refs(c).Contains(0x469900), L + ": nothing left of the 64 counters of the square rings");
                 No(DataKit.Refs(c).Contains(EDGE_MODE), L + ": nothing left of the test mode");
                 foreach (uint r in new uint[] { 0x4694EC, 0x4694F8 }) No(DataKit.Refs(c).Contains(r), L + ": the second list's words are gone (" + DataKit.X(r) + ")");
             }
@@ -1534,10 +1537,10 @@ static partial class TNPlus
                 for (int v = 0; v < 3; v++)
                 {
                     object[] want;
-                    if (l == 0 && v == 0) want = new object[] { HdPayloadFr.Zone, HdPayloadFr.End, HdPayloadFr.PoolBase, HdPayloadFr.Code, HdPayloadFr.Data, HdPayloadFr.PoolVar, HdPayloadFr.PoolMax, HdPayloadFr.XCode, HdPayloadFr.Frames, HdPayloadFr.Smoothing, HdPayloadFr.HudFilter, 0u, 0u, 0u, 0u, HdPayloadFr.CodeBytes, HdPayloadFr.DataInit, HdPayloadFr.PatchAt, HdPayloadFr.PatchOld, HdPayloadFr.PatchNew, null, false };
-                    else if (l == 1 && v == 0) want = new object[] { HdPayloadEn.Zone, HdPayloadEn.End, HdPayloadEn.PoolBase, HdPayloadEn.Code, HdPayloadEn.Data, HdPayloadEn.PoolVar, HdPayloadEn.PoolMax, HdPayloadEn.XCode, HdPayloadEn.Frames, HdPayloadEn.Smoothing, HdPayloadEn.HudFilter, 0u, 0u, 0u, 0u, HdPayloadEn.CodeBytes, HdPayloadEn.DataInit, HdPayloadEn.PatchAt, HdPayloadEn.PatchOld, HdPayloadEn.PatchNew, null, true };
-                    else if (l == 0 && v == 1) want = new object[] { HdPayloadFrWide.Zone, HdPayloadFrWide.End, HdPayloadFrWide.PoolBase, HdPayloadFrWide.Code, HdPayloadFrWide.Data, HdPayloadFrWide.PoolVar, HdPayloadFrWide.PoolMax, HdPayloadFrWide.XCode, HdPayloadFrWide.Frames, HdPayloadFrWide.Smoothing, HdPayloadFrWide.HudFilter, HdPayloadFrWide.HudStretch, 0u, 0u, 0u, HdPayloadFrWide.CodeBytes, HdPayloadFrWide.DataInit, HdPayloadFrWide.PatchAt, HdPayloadFrWide.PatchOld, HdPayloadFrWide.PatchNew, null, false };
-                    else if (l == 1 && v == 1) want = new object[] { HdPayloadEnWide.Zone, HdPayloadEnWide.End, HdPayloadEnWide.PoolBase, HdPayloadEnWide.Code, HdPayloadEnWide.Data, HdPayloadEnWide.PoolVar, HdPayloadEnWide.PoolMax, HdPayloadEnWide.XCode, HdPayloadEnWide.Frames, HdPayloadEnWide.Smoothing, HdPayloadEnWide.HudFilter, HdPayloadEnWide.HudStretch, 0u, 0u, 0u, HdPayloadEnWide.CodeBytes, HdPayloadEnWide.DataInit, HdPayloadEnWide.PatchAt, HdPayloadEnWide.PatchOld, HdPayloadEnWide.PatchNew, null, true };
+                    if (l == 0 && v == 0) want = new object[] { HdPayloadFr.Zone, HdPayloadFr.End, HdPayloadFr.PoolBase, HdPayloadFr.Code, HdPayloadFr.Data, HdPayloadFr.PoolVar, HdPayloadFr.PoolMax, HdPayloadFr.XCode, HdPayloadFr.Frames, HdPayloadFr.Smoothing, HdPayloadFr.HudFilter, 0u, HdPayloadFr.FpsValue, 0u, 0u, HdPayloadFr.CodeBytes, HdPayloadFr.DataInit, HdPayloadFr.PatchAt, HdPayloadFr.PatchOld, HdPayloadFr.PatchNew, null, false };
+                    else if (l == 1 && v == 0) want = new object[] { HdPayloadEn.Zone, HdPayloadEn.End, HdPayloadEn.PoolBase, HdPayloadEn.Code, HdPayloadEn.Data, HdPayloadEn.PoolVar, HdPayloadEn.PoolMax, HdPayloadEn.XCode, HdPayloadEn.Frames, HdPayloadEn.Smoothing, HdPayloadEn.HudFilter, 0u, HdPayloadEn.FpsValue, 0u, 0u, HdPayloadEn.CodeBytes, HdPayloadEn.DataInit, HdPayloadEn.PatchAt, HdPayloadEn.PatchOld, HdPayloadEn.PatchNew, null, true };
+                    else if (l == 0 && v == 1) want = new object[] { HdPayloadFrWide.Zone, HdPayloadFrWide.End, HdPayloadFrWide.PoolBase, HdPayloadFrWide.Code, HdPayloadFrWide.Data, HdPayloadFrWide.PoolVar, HdPayloadFrWide.PoolMax, HdPayloadFrWide.XCode, HdPayloadFrWide.Frames, HdPayloadFrWide.Smoothing, HdPayloadFrWide.HudFilter, HdPayloadFrWide.HudStretch, HdPayloadFrWide.FpsValue, 0u, 0u, HdPayloadFrWide.CodeBytes, HdPayloadFrWide.DataInit, HdPayloadFrWide.PatchAt, HdPayloadFrWide.PatchOld, HdPayloadFrWide.PatchNew, null, false };
+                    else if (l == 1 && v == 1) want = new object[] { HdPayloadEnWide.Zone, HdPayloadEnWide.End, HdPayloadEnWide.PoolBase, HdPayloadEnWide.Code, HdPayloadEnWide.Data, HdPayloadEnWide.PoolVar, HdPayloadEnWide.PoolMax, HdPayloadEnWide.XCode, HdPayloadEnWide.Frames, HdPayloadEnWide.Smoothing, HdPayloadEnWide.HudFilter, HdPayloadEnWide.HudStretch, HdPayloadEnWide.FpsValue, 0u, 0u, HdPayloadEnWide.CodeBytes, HdPayloadEnWide.DataInit, HdPayloadEnWide.PatchAt, HdPayloadEnWide.PatchOld, HdPayloadEnWide.PatchNew, null, true };
                     else if (l == 0) want = new object[] { HdPayloadFr720.Zone, HdPayloadFr720.End, HdPayloadFr720.PoolBase, HdPayloadFr720.Code, HdPayloadFr720.Data, HdPayloadFr720.PoolVar, HdPayloadFr720.PoolMax, HdPayloadFr720.XCode, HdPayloadFr720.Frames, HdPayloadFr720.Smoothing, HdPayloadFr720.HudFilter, HdPayloadFr720.HudStretch, HdPayloadFr720.FpsValue, HdPayloadFr720.SpeedDone, HdPayloadFr720.SvPtr, HdPayloadFr720.CodeBytes, HdPayloadFr720.DataInit, HdPayloadFr720.PatchAt, HdPayloadFr720.PatchOld, HdPayloadFr720.PatchNew, HdPayloadFr720.SvCode, false };
                     else want = new object[] { HdPayloadEn720.Zone, HdPayloadEn720.End, HdPayloadEn720.PoolBase, HdPayloadEn720.Code, HdPayloadEn720.Data, HdPayloadEn720.PoolVar, HdPayloadEn720.PoolMax, HdPayloadEn720.XCode, HdPayloadEn720.Frames, HdPayloadEn720.Smoothing, HdPayloadEn720.HudFilter, HdPayloadEn720.HudStretch, HdPayloadEn720.FpsValue, HdPayloadEn720.SpeedDone, HdPayloadEn720.SvPtr, HdPayloadEn720.CodeBytes, HdPayloadEn720.DataInit, HdPayloadEn720.PatchAt, HdPayloadEn720.PatchOld, HdPayloadEn720.PatchNew, HdPayloadEn720.SvCode, true };
                     // the 1280x720 module only with true 16:9 (Use(english, false, true) is the 640x400 one)
@@ -1552,8 +1555,8 @@ static partial class TNPlus
                 }
         }
 
-        // the walk over the far hills (tools/hills_fast.py), 1280x720 only: four routines written over the game's own, last in the
-        // list, then the calls to them; the French game's are the English one's 16 bytes lower
+        // the walk over the far hills (tools/hills_fast.py), in every HD mode the same: four routines written over the game's own, after
+        // the HD's own patches, then the calls to them; the French game's are the English one's 16 bytes lower
         [Test] static void Data_HdPayload_FarHills()
         {
             uint[] at = { 0x2AC19C, 0x2B4428, 0x2B4724, 0x2B4A70, 0x2B4F5F, 0x2B4FBB, 0x2B4FC4 };
@@ -1561,11 +1564,25 @@ static partial class TNPlus
             byte[][] english = null;
             for (int l = 1; l >= 0; l--)
             {
-                for (int v = 0; v < 2; v++) { DataKit.Use(l, v); Eq(HdPayload.PatchAt.Length, HdPayload.PatchSpeed, DataKit.Of(l, v) + ": none"); }
                 DataKit.Use(l, 2);
                 string w = DataKit.Of(l, 2);
                 int f = HdPayload.PatchSpeed;
                 Eq(at.Length + 1, HdPayload.PatchAt.Length - f, w + ": pieces, and the sprites' code after them");
+                // 640x400 and 848x480: the very same pieces as in 1280x720, known by the same sums
+                byte[][] now720 = HdPayload.PatchNew; string[] was720 = HdPayload.PatchWas;
+                for (int v = 0; v < 2; v++)
+                {
+                    DataKit.Use(l, v);
+                    string o = DataKit.Of(l, v); int g = HdPayload.PatchSpeed;
+                    Ok(HdPayload.PatchAt.Length - g >= at.Length, o + ": pieces");
+                    for (int i = 0; i < at.Length; i++)
+                    {
+                        Eq(at[i] - (l == 0 ? 0x10u : 0u), HdPayload.PatchAt[g + i], o + ": place " + i);
+                        EqBytes(now720[f + i], HdPayload.PatchNew[g + i], o + ": piece " + i);
+                        Eq(was720[i], HdPayload.PatchWas[i], o + ": what was there " + i);
+                    }
+                }
+                DataKit.Use(l, 2);
                 for (int i = 0; i < at.Length; i++)
                 {
                     Eq(at[i] - (l == 0 ? 0x10u : 0u), HdPayload.PatchAt[f + i], w + ": place " + i);
@@ -1582,6 +1599,25 @@ static partial class TNPlus
                 }
                 english = new byte[4][];
                 for (int i = 0; i < 4; i++) english[i] = HdPayload.PatchNew[f + i];
+            }
+        }
+
+        // what the game copies later in 848x480 (the speed fixes, the no-picture mode) does not touch the far hills' pieces: they ran by then
+        [Test] static void Data_HdPayload_FarHillsLeftAloneIn848()
+        {
+            for (int l = 0; l < 2; l++)
+            {
+                DataKit.Use(l, 1); int L = l == 1 ? 0 : 1;
+                List<uint> at = new List<uint>(), n = new List<uint>(); List<string> who = new List<string>();
+                for (int k = 0; k < SpeedWide.Names.Length; k++)
+                    for (int r = 0; r < SpeedWide.At[L][k].Length; r++) { at.Add(SpeedWide.At[L][k][r]); n.Add((uint)SpeedWide.New[L][k][r].Length / 2); who.Add(SpeedWide.Names[k]); }
+                foreach (uint a in NoDraw.Call[L]) { at.Add(a); n.Add(5); who.Add("no-picture call"); }
+                for (int i = 0; i < NoDraw.Known[L].Length; i += 2) { at.Add(NoDraw.Known[L][i]); n.Add(1); who.Add("no-picture byte"); }
+                Ok(HdPayload.PatchSpeed < HdPayload.PatchAt.Length, "the far hills are there");
+                for (int i = HdPayload.PatchSpeed; i < HdPayload.PatchAt.Length; i++)
+                    for (int k = 0; k < at.Count; k++)
+                        if (HdPayload.PatchAt[i] != SpeedWide.At[L][Array.IndexOf(SpeedWide.Names, "sprites")][0])      // (the sprites' loops: their group looks at them)
+                            No(DataKit.Overlap(at[k], at[k] + n[k], HdPayload.PatchAt[i], HdPayload.PatchAt[i] + (uint)HdPayload.PatchNew[i].Length), DataKit.Of(l, 1) + ": " + who[k] + " at " + DataKit.X(at[k]) + " in piece " + i);
             }
         }
 
@@ -1615,6 +1651,38 @@ static partial class TNPlus
                     Eq(jumps[i], BitConverter.ToUInt32(t, at), w + ": jump " + i); Eq(5, (int)t[at + 4], w + ": five bytes"); Eq(3, (int)t[at + 5], w + ": looked at, then written");
                     Eq(0xE9, (int)t[at + 11], w + ": a jump"); Eq(loops[i], unchecked(jumps[i] + 5 + BitConverter.ToUInt32(t, at + 12)), w + ": to loop " + i);
                 }
+            }
+        }
+
+        // 640x400 and 848x480 (tools/speed_wide.py): the same loops at the same place, their jumps and the plain fill among the groups
+        // TN+ hands over
+        [Test] static void Data_SpeedWide_RoutinesOfBothDisplays()
+        {
+            for (int l = 0; l < 2; l++)
+            {
+                DataKit.Use(l, 2); byte[] loops = HdPayload.PatchNew[HdPayload.PatchAt.Length - 1]; uint loopsAt = HdPayload.PatchAt[HdPayload.PatchAt.Length - 1];
+                int g = DataKit.GenOf(l);
+                for (int v = 0; v < 2; v++)
+                {
+                    DataKit.Use(l, v); string w = DataKit.Of(l, v); int i = Array.LastIndexOf(HdPayload.PatchAt, loopsAt);
+                    Ok(i >= HdPayload.PatchSpeed, w + ": the sprites' loops, a speed fix"); EqBytes(loops, HdPayload.PatchNew[i], w + ": as in 1280x720");
+                    Ok(HdPayload.SpeedList > HdPayload.Data && HdPayload.SpeedList < 0x466280, w + ": the list's word");
+                    int inside = 0;
+                    for (int k = 0; k < SpeedWide.Names.Length; k++)
+                        for (int r = 0; r < SpeedWide.At[g][k].Length; r++)
+                        {
+                            byte[] n = Hex(SpeedWide.New[g][k][r]); byte[] m = Hex(SpeedWide.Mask[g][k][r]);
+                            if (n.Length < 5 || n[0] != 0xE9 || (m[1] & 2) == 0) continue;       // a jump to a routine of ours
+                            uint to = DataKit.Rel(SpeedWide.At[g][k][r], n, 0); byte first;
+                            if (to >= loopsAt && to < loopsAt + (uint)loops.Length) first = loops[to - loopsAt];
+                            else { if (to < HdPayload.Code) continue; Ok(to < HdPayload.Code + (uint)HdPayload.CodeBytes.Length, w + ": " + SpeedWide.Names[k]); first = HdPayload.CodeBytes[to - HdPayload.Code]; }
+                            inside++;
+                            Ok(first != 0 && first != 0xCC, w + ": " + SpeedWide.Names[k] + " goes to code");
+                        }
+                    Ok(inside >= 2, w + ": " + inside + " jumps to routines of ours");
+                }
+                Eq("sprites", SpeedWide.Names[SpeedWide.Names.Length - 2], "the last but one"); Eq("plain fill", SpeedWide.Names[SpeedWide.Names.Length - 1], "the last");
+                Ok(Array.IndexOf(SpeedWide.Names, "terrain shading") < 0, "it would change the picture");
             }
         }
 
@@ -2000,10 +2068,10 @@ static partial class TNPlus
         // memory that is not the game's (an empty one)
         [Test] static void Data_Run_TryPiecesAppliesEachTable()
         {
-            string[] names = { "TurretFix", "DescramblerFix", "AshfordFix", "FillerFix", "Sky", "Drone", "Sound", "Pause", "Clock", "SkyPictures", "Column" };
-            uint[][][] ats = { TurretFix.At, DescramblerFix.At, AshfordFix.At, FillerFix.At, NativeFixes.SkyAt, NativeFixes.DroneAt, NativeFixes.SoundAt, NativeFixes.PauseAt, NativeFixes.ClockAt, SkyPictures.At, ColumnFix.At };
-            string[][][] olds = { TurretFix.Old, DescramblerFix.Old, AshfordFix.Old, FillerFix.Old, NativeFixes.SkyOld, NativeFixes.DroneOld, NativeFixes.SoundOld, NativeFixes.PauseOld, NativeFixes.ClockOld, SkyPictures.Old, ColumnFix.Old };
-            string[][][] news = { TurretFix.New, DescramblerFix.New, AshfordFix.New, FillerFix.New, NativeFixes.SkyNew, NativeFixes.DroneNew, NativeFixes.SoundNew, NativeFixes.PauseNew, NativeFixes.ClockNew, SkyPictures.New, ColumnFix.New };
+            string[] names = { "TurretFix", "DescramblerFix", "AshfordFix", "FillerFix", "Sky", "Drone", "Sound", "Pause", "Clock", "Column" };
+            uint[][][] ats = { TurretFix.At, DescramblerFix.At, AshfordFix.At, FillerFix.At, NativeFixes.SkyAt, NativeFixes.DroneAt, NativeFixes.SoundAt, NativeFixes.PauseAt, NativeFixes.ClockAt, ColumnFix.At };
+            string[][][] olds = { TurretFix.Old, DescramblerFix.Old, AshfordFix.Old, FillerFix.Old, NativeFixes.SkyOld, NativeFixes.DroneOld, NativeFixes.SoundOld, NativeFixes.PauseOld, NativeFixes.ClockOld, ColumnFix.Old };
+            string[][][] news = { TurretFix.New, DescramblerFix.New, AshfordFix.New, FillerFix.New, NativeFixes.SkyNew, NativeFixes.DroneNew, NativeFixes.SoundNew, NativeFixes.PauseNew, NativeFixes.ClockNew, ColumnFix.New };
             using (FakeGame m = new FakeGame())
                 for (int t = 0; t < names.Length; t++)
                 {

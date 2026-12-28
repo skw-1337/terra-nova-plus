@@ -156,7 +156,7 @@ def terrain_groups(L, ret_at):
     ]
 
 
-# In 1280x720 the walk over the far hills is written again by TN+ (hills_fast.py): these groups have nothing left to do there.
+# The walk over the far hills is written again by TN+ in every HD mode (hills_fast.py): these groups have nothing left to do there.
 HILLS = ('raycaster step', 'terrain returns', 'slab side')
 OPTIONAL = {'cloud span'}       # skipped quietly when its slot was already written (3D drawn before the first HD frame)
 

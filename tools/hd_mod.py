@@ -32,6 +32,7 @@ import json, os, re, struct, sys
 import numpy as np
 from keystone import Ks, KS_ARCH_X86, KS_MODE_32
 import box_fix
+import fps_counter, hills_fast, sprite_fast
 
 # --en : exe ANGLAIS (GOG EN = Steam). Memes routines, autres adresses : table FR -> EN construite par port_en.py
 # (signatures de code), completee a la main pour les adresses que ses signatures ne couvrent pas (verifiees octet
@@ -77,17 +78,21 @@ V = {k: DATA + 4 * i for i, k in enumerate(
     'FX0 FY0 FW FH FWW HUDF HUDON LSON ROWN HX0 HX1 HROW '
     'WM1 PREVB SHADB FORCE SIG SEGEND LROW SROW TRIED VUP R5 SIDE FSIDE S_V1_18 SIDEOK HDR HSTR CHG HUDW HCROW XCODE '
     'H3 S_CLIPY S_V1_C S_V2_C S_V1_14 S_V2_14 S_V1_50 S_V2_50 CYTB CYK CYSUM V15ON VY0 VB0'.split())}
-if WIDE:   # speed fixes (tools/speed_wide.py): the list TN+ hands over, copied by the game itself at a 3D frame's start
-    V['GPLIST'] = max(V.values()) + 4
+# speed fixes (tools/speed_wide.py): the list TN+ hands over, copied by the game itself at a 3D frame's start
+V['GPLIST'] = max(V.values()) + 4
+if WIDE:
     # Terra Nova Uplink shows the game's mission itself and nobody looks at the game's own window. UNTIL: nobody looks
     # until the game's clock (ms, 0x35F984) reaches this; Uplink moves it a second ahead several times a second, so when
     # Uplink stops everything comes back by itself. UNSEEN: what may be left out meanwhile, one bit each (0: nothing,
     # the game as it always was): WIN = this window is not filled. The other bits are those of nodraw.py. With any of them
     # a turn of the game also lasts 8 ms at least (box_fix.py says why).
     for name in ('UNTIL', 'UNSEEN'): V[name] = max(V.values()) + 4
+# the small frame counter, top right (fps_counter.py): number (0 = hidden) and colour written by TN+, what was drawn last,
+# 1 while the picture that changes it is being copied
+for name in ('FPSV', 'FPSCOL', 'FPSL', 'FPSD'): V[name] = max(V.values()) + 4
 WIN, AHEAD = 64, 2000                             # (AHEAD: further than this in ms, UNTIL is not a date Uplink wrote)
-assert max(V.values()) < DATA + 0x500
-GPCAVE = CODE + 0xF80                             # the terrain's return caves (speed_fix.ret_caves), true 16:9 only
+FONT = DATA + 0x4c0                               # its digits (10 dwords)
+assert max(V.values()) + 4 <= FONT and FONT + 40 <= DATA + 0x500
 CXTAB, ROWTAB = DATA + 0x500, DATA + 0x900
 DIRTYP, OUTROW = DATA + 0x1000, DATA + 0x1200     # lignes modifiees (2 o de marge de chaque cote), ligne composee
 MASK = DATA + 0x1480                              # vrai 16:9 : 1 la ou la ligne composee montre la 3D (320 o)
@@ -171,7 +176,7 @@ pre:
 pre_go:
     pushad
     call check_mode
-WIDE_GCOPY
+GCOPY
     inc dword ptr [{v('ESSAIS')}]
     cmp ebp, {VIEW1:#x}
     jne pre_lo
@@ -554,6 +559,7 @@ fl_p1_next:
 fl_nodirty:
     mov dword ptr [{v('FORCE')}], 1
 fl_p2:
+    call fps_mark
     mov eax, dword ptr [{v('LFB')}]
 WIDE_P2
     mov dword ptr [{v('LROW')}], eax
@@ -611,6 +617,7 @@ fl_need:
     call seg_h
     mov dword ptr [{v('SEGEND')}], 320
     call seg_f
+WIDE_FPS
     push esi
     mov edi, dword ptr [{v('SROW')}]
     test edi, edi
@@ -689,6 +696,7 @@ sh_hud:
     jb sh_loop
 sh_ret:
     ret
+{fps_counter.asm(v, FONT, DIRTYP + 2, OW if WIDE else 0, OUTROW)}
 {box_fix.asm(v, WIDE, unseen=WIDE)}
 occl:
     push eax
@@ -852,7 +860,6 @@ V15_ROW = r'''    cmp dword ptr [{v('V15ON')}], 0
     mov esi, eax
 v15r_off:'''
 WIDE_TXT = {
-    'WIDE_GCOPY': '    call gcopy',
     # nobody looks: leave after the counter (COPIES), before anything of the window. FORCE stays at 1: the next copy, here
     # or for a question box (box_fix.py enters at fl_bufs, so its boxes are always shown), draws the whole screen. The
     # very first copy is always whole.
@@ -1148,6 +1155,11 @@ sr_done:
     ret
 """,
     'WIDE_HDR': f"    mov dword ptr [{v('HDR')}], ebx",
+    # centred: with the game's own picture, at its right end; stretched: fps_wide, once the row has its width
+    'WIDE_FPS': f"""    cmp dword ptr [{v('HSTR')}], 0
+    jne fl_nofps
+    call fps_row
+fl_nofps:""",
     'WIDE_STR': f"""    cmp dword ptr [{v('HSTR')}], 0
     je fl_wcen
     mov dword ptr [{v('CHG')}], 1
@@ -1158,13 +1170,14 @@ fl_wcen:""",
     je ws_cen
     cmp dword ptr [{v('CHG')}], 0
     jne ws_str
-    cmp dword ptr [{v('HDR')}], 0
+    mov eax, dword ptr [{v('HDR')}]
+    or eax, dword ptr [{v('FPSD')}]
     je ws_out
 ws_str:
     mov dword ptr [{v('CHG')}], 0
     mov ebx, dword ptr [{v('LROW')}]
     sub ebx, {OX}
-    call stretch_row
+    call fps_wide
     cmp dword ptr [{v('R5')}], 0
     jne ws_out
     mov esi, ebx
@@ -1189,7 +1202,7 @@ ws_out:""",
                 'WIDE_ADDSIDE_ECX': None, 'WIDE_ANGLE': None, 'WIDE_ANGLE_BACK': None, 'WIDE_HALFW': None,
                 'WIDE_RECT': """    sar word ptr [esi], 1
     sar word ptr [esi+4], 1""", 'WIDE_FSIDE': None, 'WIDE_ADDFSIDE_EDX': None, 'WIDE_HDR': None, 'WIDE_SIDES': None, 'WIDE_STR': None, 'WIDE_SROW': None, 'WIDE_SEGH': None,
-                'WIDE_ALLOC': None, 'WIDE_CLR': None, 'WIDE_HC': None, 'WIDE_GCOPY': None, 'WIDE_UNSEEN': None}
+                'WIDE_FPS': '    call fps_row', 'WIDE_ALLOC': None, 'WIDE_CLR': None, 'WIDE_HC': None, 'WIDE_UNSEEN': None}
 if WIDE:   # routines ajoutees en tete de code (les etiquettes sont calculees sur le code qui precede)
     ASM = f"""
 rect_clamp:
@@ -1230,6 +1243,7 @@ side_row:
 """ + ASM
 for k, t in {'V15_PRE': V15_PRE, 'V15_POST': V15_POST, 'V15_ROW': V15_ROW}.items():
     ASM = ASM.replace(k + '\n', (eval('f' + repr(t)) + '\n') if V15 else '')
+WIDE_TXT['GCOPY'] = '    call gcopy'
 for k, t in WIDE_TXT.items():
     if k != 'WIDE_CLR':
         ASM = ASM.replace(k + '\n', '' if t is None else t + '\n')
@@ -1239,12 +1253,11 @@ while 'WIDE_CLR\n' in ASM:   # WIDE_ALLOC en contient un : une etiquette par exe
     ASM = ASM.replace('WIDE_CLR\n', '' if t is None else t.replace('LBL', 'hw_clr%d' % _n) + '\n', 1)
     _n += 1
 assert 'WIDE_' not in ASM
-if WIDE:
-    # Speed fixes: TN+ checks the game's bytes and writes a list (address, length, bytes..., 0) in the XCODE buffer, then
-    # its address in GPLIST; the game copies it here, at the start of a 3D frame (none of that code is running): written
-    # by the guest, so DOSBox drops what it had translated from those bytes (a write from outside would not)
-    # unseen: carry = nobody looks for now (UNTIL, above); eax is lost
-    ASM = f"""
+# Speed fixes: TN+ checks the game's bytes and writes a list (address, length, bytes..., 0) in the XCODE buffer, then
+# its address in GPLIST; the game copies it here, at the start of a 3D frame (none of that code is running): written
+# by the guest, so DOSBox drops what it had translated from those bytes (a write from outside would not)
+# unseen: carry = nobody looks for now (UNTIL, above); eax is lost
+ASM = f"""
 gcopy:
     mov esi, dword ptr [{V['GPLIST']:#x}]
     test esi, esi
@@ -1263,14 +1276,14 @@ gc_end:
     mov dword ptr [{V['GPLIST']:#x}], 0
 gc_ret:
     ret
-
+""" + (f"""
 unseen:
     mov eax, dword ptr [{V['UNTIL']:#x}]
     sub eax, dword ptr [0x35f984]
     dec eax
     cmp eax, {AHEAD}
     ret
-""" + ASM
+""" if WIDE else '') + ASM
 ASM = re.sub(r'0x[0-9a-fA-F]{5,6}', lambda m: '0x%x' % M(int(m.group(), 16)), ASM)   # adresses du jeu selon la version
 
 
@@ -1289,17 +1302,12 @@ def call_rel(src, dst):
 
 
 code, LBL = assemble()
-assert len(code) < 0x1000
-if WIDE:
-    import speed_fix
-    assert len(code) <= GPCAVE - CODE
-    _cave = speed_fix.ret_caves(speed_fix.TERRAIN['en' if EN else 'fr'], GPCAVE)[0]
-    code = code + bytes(GPCAVE - CODE - len(code)) + _cave
-    assert len(code) <= 0x1000
+assert len(code) < 0x1000, len(code)
 DATA_INIT = bytearray(0x1800)
 struct.pack_into('<I', DATA_INIT, V['LISSE'] - DATA, 1)
 struct.pack_into('<I', DATA_INIT, V['HUDF'] - DATA, 0)   # Scale2x HUD retire du launcher (06/10/2026)
 struct.pack_into('<I', DATA_INIT, V['WM1'] - DATA, 319)
+fps_counter.put(DATA_INIT, FONT - DATA)
 if WIDE:
     struct.pack_into('<I', DATA_INIT, V['HSTR'] - DATA, 1)   # vrai 16:9 : HUD etire sur toute la largeur
 
@@ -1346,12 +1354,16 @@ if WIDE:
         # (entree complete : numero 19, VBE, largeur 640, hauteur 400 ; table 0x364E98 FR / 0x364DF0 EN, +0xE4)
         (0x364ed4 if EN else 0x364f7c, bytes.fromhex('1300000180029001'), bytes.fromhex('1300220280029001')),
     ]
+# last, only with speed_fixes = 1, all of them or none, the same bytes in every HD mode: the walk over the far hills
+# (hills_fast.py), the loops of trees and sprites (sprite_fast.py)
+SPEED = hills_fast.patches(not EN) + sprite_fast.patches(not EN)
+SPEED3 = [p[:3] for p in SPEED]
 
 
 def etat():
     print('code %#x (%d o)  donnees %#x  %s' % (CODE, len(code), DATA, {k: hex(a) for k, a in LBL.items()}))
     st = []
-    for a, old, new in PATCHES + ECRAN:
+    for a, old, new in PATCHES + ECRAN + SPEED3:
         cur = g.read(a, len(old))
         st.append('o' if cur == old else 'P' if cur == new else '?')
     print('patchs', ''.join(st), '| code en place:', g.read(CODE, len(code)) == code)
@@ -1382,26 +1394,29 @@ def export(path, cls):
     out.append('    public const uint HudStretch = 0x%x;               // true 16:9: 1 = HUD stretched to the full width, 0 = centred' % V.get('HSTR', 0))
     out.append('    public const uint PoolVar = 0x%x;                  // the game\'s pool base pointer' % M(0x43e360))
     out.append('    public const uint XCode = 0x%x;                    // pointer to the 12 KB buffer for rebuilt game routines' % V['XCODE'])
-    out.append('    public const uint SpeedList = 0x%x, SpeedCave = 0x%x;   // speed fixes (TNPlusSpeedWide.cs): the list the game copies, the return caves' % (
-               V.get('GPLIST', 0), GPCAVE if WIDE else 0))
+    out.append('    public const uint SpeedList = 0x%x;   // speed fixes (TNPlusSpeedWide.cs): the list the game copies' % V['GPLIST'])
+    out.append('    public const uint FpsValue = 0x%x, FpsColour = 0x%x;   // frames per second shown top right (0 = hidden), palette index' % (V['FPSV'], V['FPSCOL']))
     if WIDE:
         out.append('    public const uint Until = 0x%x, Unseen = 0x%x;         // nobody looks until this date of the game\'s clock (Terra Nova Uplink); what may be left out then' % (
                    V['UNTIL'], V['UNSEEN']))
     out.append('    public static readonly byte[] CodeBytes = %s;' % arr(code))
     out.append('    public static readonly byte[] DataInit = %s;' % arr(bytes(DATA_INIT)))
-    out.append('    public static readonly uint[] PatchAt = { %s };' % ', '.join('0x%x' % a for a, o, n in PATCHES + ECRAN))
+    out.append('    public const int PatchSpeed = %d;   // from this one on: speed fixes, the far hills (tools/hills_fast.py), then trees and sprites (tools/sprite_fast.py)' % len(PATCHES + ECRAN))
+    out.append('    public static readonly string[] PatchWas = { %s };   // from PatchSpeed on: the SHA-256 of the bytes there before, null = PatchOld has them' % ', '.join('"%s"' % p[3] if p[3] else 'null' for p in SPEED))
+    every = PATCHES + ECRAN + SPEED3
+    out.append('    public static readonly uint[] PatchAt = { %s };' % ', '.join('0x%x' % a for a, o, n in every))
     out.append('    public static readonly byte[][] PatchOld = {')
-    for a, o, n in PATCHES + ECRAN:
+    for a, o, n in every:
         out.append('        new byte[] { %s },' % ', '.join('0x%02x' % x for x in o))
     out.append('    };')
     out.append('    public static readonly byte[][] PatchNew = {')
-    for a, o, n in PATCHES + ECRAN:
+    for a, o, n in every:
         out.append('        new byte[] { %s },' % ', '.join('0x%02x' % x for x in n))
     out.append('    };')
     out.append('}')
     with open(path, 'w', encoding='utf-8', newline='\r\n') as f:
         f.write('\n'.join(out) + '\n')
-    print('exporte', path, '(%d o de code, %d patchs)' % (len(code), len(PATCHES + ECRAN)))
+    print('exporte', path, '(%d o de code, %d patchs)' % (len(code), len(every)))
 
 
 def bascule(nom, var):
@@ -1449,7 +1464,8 @@ else:
     if any(g.read(ZONE, FIN - ZONE)):
         raise SystemExit('zone du mod non nulle (deja injecte ?)')
     liste = PATCHES + ([] if '--sans-ecran' in sys.argv else ECRAN)
-    st = [g.read(a, len(old)) == old for a, old, new in liste]
+    st = [g.read(a, len(old)) == old for a, old, new in liste] + [hills_fast.as_before(g.read, p) for p in SPEED]
+    liste = liste + SPEED3
     if not all(st):
         raise SystemExit('octets inattendus : %s' % st)
     g.write(DATA, bytes(DATA_INIT))

@@ -809,7 +809,7 @@ static partial class TNPlus
             }
         }
 
-        // ================================================================ frame counter (HD 1280x720)
+        // ================================================================ frame counter
         [Test] static void Misc_FpsCounter_FpsAndClosestGreen()
         {
             using (FakeGame g = new FakeGame())
@@ -892,24 +892,54 @@ static partial class TNPlus
             }
         }
 
-        [Test] static void Misc_FpsCounter_Only1280x720WithHd()
+        [Test] static void Misc_FpsCounter_EveryHd()
         {
-            using (FakeGame g = new FakeGame())
-            {
-                HdPayload.Use(true, true, true);
-                hdState = 0;
-                uint value = HdPayload.FpsValue, frames = HdPayload.Frames;
-                g.PutInt(value, 77);
-                g.PutInt(frames, 0); FpsCounter(10.0);
-                g.PutInt(frames, 60); FpsCounter(11.0);
-                Eq(77, g.GetInt(value), "HD not running yet: nothing written");
-                HdPayload.Use(true, true, false); hdState = 1;
-                Eq(0u, HdPayload.FpsValue, "HD 848x480 has no frame counter");
-                g.PutInt(frames, 120); FpsCounter(12.0);
-                g.PutInt(frames, 180); FpsCounter(13.0);
-                Eq(77, g.GetInt(value), "HD 848x480: the 1280x720 counter's place untouched");
-                Ok(g.AllZero(0, 4), "nothing written at guest 0 either");
-            }
+            for (int l = 0; l < 2; l++)
+                for (int mode = 0; mode < 3; mode++)                // 640x400, 848x480, 1280x720
+                    using (FakeGame g = new FakeGame())
+                    {
+                        string w = (l == 0 ? "English" : "French") + ", mode " + mode; HdPayload.Use(l == 0, mode > 0, mode == 2);
+                        fpsT = -1; hdState = 0; counterState = 0;
+                        uint value = HdPayload.FpsValue, frames = HdPayload.Frames;
+                        Ok(value != 0 && HdPayload.FpsColour != 0, w + ": it has a counter");
+                        MiscPal(g, l == 0 ? 0x44AE90u : 0x44AF40u, 90, 96, 255, 96);
+                        g.PutInt(value, 77);
+                        g.PutInt(frames, 0); FpsCounter(10.0);
+                        g.PutInt(frames, 60); FpsCounter(11.0);
+                        Eq(77, g.GetInt(value), w + ": HD not running yet: nothing written");
+                        hdState = 1;
+                        FpsCounter(12.0); g.PutInt(frames, 132); FpsCounter(13.0);
+                        Eq(72, g.GetInt(value), w + ": 72 frames in 1 s"); Eq((byte)90, g.Mem[HdPayload.FpsColour], w + ": its colour");
+                        g.PutInt(frames, 132 + 5000); FpsCounter(14.0);
+                        Eq(999, g.GetInt(value), w + ": three digits at most");
+                        Ok(g.AllZero(0, 16) && g.AllZero(CounterLow.At[l][0], 16), w + ": nothing written elsewhere");
+                    }
+        }
+
+        // without the HD: the number, a turn and the colour in one word, another word each time
+        [Test] static void Misc_FpsCounter_WithoutHd()
+        {
+            for (int l = 0; l < 2; l++)
+                using (FakeGame g = new FakeGame())
+                {
+                    HdPayload.Use(l == 1, true, true);              // (the other game's: not looked at)
+                    fpsT = -1; fpsTurn = false; hdState = l == 0 ? 0 : -1; counterState = 1; counterLang = l;
+                    uint word = CounterLow.At[l][0], count = word + 4; MiscPal(g, l == 0 ? 0x44AE90u : 0x44AF40u, 200, 96, 255, 96);
+                    g.PutInt(count, 500); FpsCounter(10.0); Eq(0, g.GetInt(word), "first call: nothing shown");
+                    g.PutInt(count, 530); FpsCounter(10.5); Eq(unchecked((int)0xC801003C), g.GetInt(word), "60, first turn, colour 200");
+                    g.PutInt(count, 560); FpsCounter(11.0); Eq(unchecked((int)0xC800003C), g.GetInt(word), "60 again: another word");
+                    g.PutInt(count, 560 + 5000); FpsCounter(12.0); Eq(999, g.GetInt(word) & 0xFFFF, "three digits at most");
+                    FpsCounter(13.0); Eq(0, g.GetInt(word), "no picture (menu, pause): hidden");
+                    g.PutInt(count, 5620); FpsCounter(14.0); Eq(60, g.GetInt(word) & 0xFFFF, "back");
+                    OptFpsCounter = false; FpsCounter(14.5); Eq(0, g.GetInt(word), "turned off: hidden");
+                    g.PutInt(word, 33); FpsCounter(15.0); Eq(33, g.GetInt(word), "then nothing more is written");
+                    OptFpsCounter = true; g.PutInt(word, 0); FpsCounter(16.0); g.PutInt(count, 5700); FpsCounter(17.0); Eq(80, g.GetInt(word) & 0xFFFF, "turned on again");
+                    Release(); Eq(0, g.GetInt(word), "TN+ closed: no number that stands still");
+                    // the game is left and another one started, not looked at yet: TN+ closed at that moment writes nowhere
+                    g.PutInt(count, 5760); FpsCounter(17.5); counterState = hdState = 0; g.PutInt(HdPayload.FpsValue, 0x1234); g.PutInt(word, 0x5678);
+                    Release(); Eq(0x1234, g.GetInt(HdPayload.FpsValue), "not where the HD would be"); Eq(0x5678, g.GetInt(word), "not in the game's own code");
+                    g.PutInt(HdPayload.FpsValue, 0); Ok(g.AllZero(HdPayload.Data, 0x800), "nothing where the HD would be");
+                }
         }
 
         // ================================================================ speed fixes report (HD 1280x720)

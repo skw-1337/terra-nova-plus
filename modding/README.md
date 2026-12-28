@@ -25,6 +25,8 @@ They stay the same from one run to the next with the usual DOSBox setup.
 | Entity position | entry + 0x0F | x, y, z, 32-bit 16.16 |
 | Entity heading | entry + 0x1B | 16 bits, 0x10000 = 360° |
 | Main camera | 0x38FB24 | +0x04 vertical scale, +0x18 culling half-angle |
+| Main view's canvas | pointer at 0x38FB40 | bits, +0x08 width, +0x0A height, +0x0C row (words); the screen's bits and row are at 0x446F78 and 0x446F84. Freelook puts the crosshair in its middle |
+| Buttons under a cockpit camera | 0x275654 | list in edx (0x35B2D0, 0x35B2F0, 0x35B310, 0x35B320); the last 16 lines filled with colour 0x26, plain: the table of see-through colours has nothing for it |
 | Camera set-up | 0x29E830 | called when the canvas or the zoom changes |
 | 3D library projection | 0x3622CE … | pixel ratio, half-width, centre |
 | Palette | 0x44AE90 | 256 × RGB, 8-bit |
@@ -96,7 +98,7 @@ Terra Nova Plus makes object 3 0x6000 bytes bigger in the exe file. The original
 | 0x46A100 – 0x46A19E | terrain sectors |
 | 0x46A1A0 – 0x46A1F7 | game keys: stuck key sweep |
 | 0x46A200 – 0x46A2AB | true 16:9 camera |
-| 0x46A300 – 0x46AA16 | edge objects code (bit masks at 0x46A790) |
+| 0x46A300 – 0x46AA16 | edge objects code (bit masks at 0x46A7A0; at 0x46A7B0 the cells are put in the order of their distance: the game leaves out what is behind the cells it has already seen, so one cell too early hides a piece of a wall) |
 | 0x46AA20 – 0x46AE54 | game keys code |
 | 0x46AE54 – 0x46AFF8 | shots through turrets |
 | 0x46B000 – 0x46B024 | heap headers (the game's, not ours) |
@@ -133,6 +135,10 @@ Patch sites in the game code are listed in the JSON, with the bytes before and a
 - **The per-frame object list overflows** with more objects: 400 entries, and two of its writers have no check.
   Raised to 1200.
 - **Rain falls only on the left half** in HD: its column was not doubled. Fixed in the HD code.
+- **Rain hardly seen in HD, never in infrared.** The weather (0x2AFA5C, called at four depths) plots a drop as one point,
+  a sixth of its 320x400 size in 1280x720, and gives up when the canvas has a colour table (+0x20), as in infrared.
+  `tools/rain_fix.py` draws each drop and flake at its 320x400 size, repeats the field on the sides of a 16:9 picture
+  and gives them a colour of the infrared scale (204 to 227 of the palette, the same in every mission).
 - **Sound effects stereo is reversed under DOSBox** (the SB16 driver swaps left and right). Optional fix through
   DOSBox's mixer, F7 swaps it in game.
 - **The ground stops short of the screen edges** with a view wider than about 90°: the terrain is only built in 3

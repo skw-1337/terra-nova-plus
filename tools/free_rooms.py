@@ -19,6 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 BASE = (0x244000, 0, 0x355000)                     # where DOS/4GW loads the three objects, in both games
 # routines of the game that ours replaces on purpose: the particles' lines (nothing asks for lines) and what only they call
 OURS = {'SmokeCloud': ((0x2A538C, 0x2A56A7), (0x2A5BF4, 0x2A5C8A))}
+FRENCH_FIRST = 'StripsFast', 'WalksFast'          # their tables: French, then English (the others: English, then French)
 END = ('ret', 'retf', 'iretd', 'jmp', 'hlt', 'ljmp')
 
 
@@ -69,16 +70,19 @@ def reached(path, skip=()):
 
 def tables():
     """[(class, 0 = English 1 = French, address, length)] of the pieces of code in src/*.cs"""
-    out = []; row = r'new (?:string|uint)\[\] *\{([^}]*)\}'
+    out = []; row = r'new ?(?:string|uint)?\[\] *\{([^}]*)\}'
     for f in sorted(glob.glob(os.path.join(HERE, '..', 'src', '*.cs'))):
         t = open(f, encoding='utf-8-sig').read()
         for m in re.finditer(r'static class (\w+)(.*?)(?=\n(?:static |sealed |public |internal )?(?:static |sealed )?class |\Z)', t, re.S):
             a, n = (re.search(r'\[\]\[\] %s = \{(.*?)\};\s' % k, m[2], re.S) for k in ('At', 'New'))
             if not a or not n: continue
             a, n = re.findall(row, a[1]), re.findall(row, n[1])
-            if len(a) != 2 or len(n) != 2: continue        # (not English and French: a table of another kind)
+            if len(a) == 2 and len(n) == 4: a = [a[0], a[0], a[1], a[1]]      # (each game in two sizes: the rain)
+            elif len(a) != 2 or len(n) != 2: continue      # (not English and French: a table of another kind)
+            if m[1] in FRENCH_FIRST: a, n = a[::-1], n[::-1]
+            n = [re.sub(r'"\s*\+\s*"', '', y) for y in n]       # (a long piece is cut in several strings)
             for l, (x, y) in enumerate(zip(a, n)):
-                out += [(m[1], l, int(p, 16), len(q) // 2) for p, q in zip(re.findall(r'0x[0-9A-Fa-f]+', x), re.findall(r'"([0-9A-Fa-f]*)"', y))]
+                out += [(m[1], l * 2 // len(n), int(p, 16), len(q) // 2) for p, q in zip(re.findall(r'0x[0-9A-Fa-f]+', x), re.findall(r'"([0-9A-Fa-f]*)"', y))]
     return out
 
 

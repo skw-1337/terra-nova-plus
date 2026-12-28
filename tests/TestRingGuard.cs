@@ -205,8 +205,12 @@ static partial class TNPlus
 
         // the walks of the cells: each piece of code their module is made from, with addresses 0x20 further than the ones it was
         // generated for (Made); the routines they call, wherever they may be
+        static int walkGame = -1;            // 0 French, 1 English: the pieces at that game's own places (TNPlusWalks.cs), -1: 0x20 further
         static uint WalkValue(string name)
         {
+            if (walkGame >= 0 && name == "PER") return WalksFast.Near[walkGame];
+            int own = walkGame < 0 ? -1 : Array.IndexOf(GroundFast.WalkNames, name);
+            if (own >= 0) return WalksFast.Made[walkGame][own];
             foreach (string pair in GroundFast.WalkPairs) { string[] p = pair.Split(' '); if (p[0] == name) return unchecked(WalkValue(p[1]) + (uint)int.Parse(p[2])); }
             if (name == "PER") return GroundNear;
             if (name == "FIND") return 0x295D1C;
@@ -222,22 +226,26 @@ static partial class TNPlus
         static readonly List<string> realSums = new List<string>();
         internal static void StandIns()
         {
-            for (int l = 0; l < 2; l++)
+            for (int l = 0; l < 2; l++) for (int v = 2; v >= 0; v--)      // (the 1280x720 has them all: the same sums in the other modes)
             {
-                string[] was = l == 0 ? HdPayloadFr720.PatchWas : HdPayloadEn720.PatchWas;
-                byte[][] old = l == 0 ? HdPayloadFr720.PatchOld : HdPayloadEn720.PatchOld, now = l == 0 ? HdPayloadFr720.PatchNew : HdPayloadEn720.PatchNew;
-                int f = l == 0 ? HdPayloadFr720.PatchSpeed : HdPayloadEn720.PatchSpeed;
+                DataKit.Use(l, v);
+                string[] was = HdPayload.PatchWas; byte[][] old = HdPayload.PatchOld, now = HdPayload.PatchNew; int f = HdPayload.PatchSpeed;
                 for (int i = 0; i < was.Length; i++)
                 {
                     if (was[i] == null) continue;
                     if (old[f + i].Length != 0) throw new Exception("the game's own bytes beside their sum");
                     byte[] b = MadeUp(now[f + i].Length, 16 * l + i); b[0] = 0x53;
-                    realSums.Add(was[i]); old[f + i] = b; was[i] = Sha256(b);
+                    if (v == 2) realSums.Add(was[i]); else if (!realSums.Contains(was[i])) throw new Exception("a sum the 1280x720 does not have");
+                    old[f + i] = b; was[i] = Sha256(b);
                 }
             }
             for (int l = 0; l < 2; l++) for (int i = 0; i < StripsFast.SeenSize.Length; i++)
                 {
                     realSums.Add(StripsFast.SeenSum[l][i]); StripsFast.SeenSum[l][i] = Sha256(StripsCode(l, i));
+                }
+            for (int l = 0; l < 2; l++) for (int i = 0; i < WalksFast.SeenSize.Length; i++)
+                {
+                    realSums.Add(WalksFast.SeenSum[l][i]); WalksFast.SeenSum[l][i] = Sha256(WalksCode(l, i));
                 }
             for (int i = 0; i < walkCode.Length; i++)
             {
@@ -250,6 +258,7 @@ static partial class TNPlus
             }
         }
         internal static byte[] StripsCode(int l, int i) { return MadeUp(StripsFast.SeenSize[i], 200 + 8 * l + i); }
+        internal static byte[] WalksCode(int l, int i) { return MadeUp(WalksFast.SeenSize[i], 300 + 8 * l + i); }
         static byte[] MadeUp(int n, int seed)
         {
             byte[] b = new byte[n]; uint x = (uint)seed * 2654435761u + 12345;
@@ -259,7 +268,7 @@ static partial class TNPlus
 
         [Test] static void Data_GameCodeKnownByItsSums()
         {
-            Eq(10 + 2 * StripsFast.SeenSize.Length + GroundFast.WalkCut.Length, realSums.Count, "four pieces of the far hills and the place of the sprites' loops in each game, those of the cells and corners, and the walks'");
+            Eq(10 + 2 * StripsFast.SeenSize.Length + 2 * WalksFast.SeenSize.Length + GroundFast.WalkCut.Length, realSums.Count, "four pieces of the far hills and the place of the sprites' loops in each game, those of the cells and corners, and the walks' (their places in 848x480 and 640x400 too)");
             foreach (string s in realSums) Ok(Regex.IsMatch(s, "^[0-9a-f]{64}$"), s);
             Eq(realSums.Count, new HashSet<string>(realSums).Count, "no sum twice");
             for (int i = 0; i < GroundFast.WalkCut.Length; i++)
@@ -285,6 +294,16 @@ static partial class TNPlus
                 }
             }
         }
+
+        // all that the walks of 848x480 and 640x400 look at, where that game has it
+        internal static void WalksPut(FakeGame g, int l)
+        {
+            walkGame = l;
+            try { WalkPut(g); } finally { walkGame = -1; }
+            for (int i = 0; i < WalksFast.SeenSize.Length; i++) g.Put(WalksFast.SeenAt[l][i], WalksCode(l, i));
+        }
+        internal static uint WalksPiece(int l, int i) { walkGame = l; try { return WalkPiece(i); } finally { walkGame = -1; } }
+        internal static int WalksPieceSize(int i) { return WalkSize(i); }
 
         static void WalkTest(Action<FakeGame> test)
         {

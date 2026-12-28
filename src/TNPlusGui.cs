@@ -39,6 +39,7 @@ static partial class TNPlus
     static Sel cbLayout;
     static Label tabSet, tabKeys;
     [DllImport("user32.dll")] static extern short GetKeyState(int vk);
+    static Func<int, bool> ModDown = delegate(int vk) { return GetKeyState(vk) < 0; };   // (Shift, Ctrl or Alt held; the tests answer for the keyboard)
 
     // a purple key badge: a click waits for the next key pressed (Esc cancels), stored as its scancode
     static void KeyBadge(Label b, int key)
@@ -83,9 +84,9 @@ static partial class TNPlus
             else if (rebindGame != null)
             {
                 int mods = 0, n = 0;
-                if (GetKeyState(0x10) < 0) { mods = 1; n++; }
-                if (GetKeyState(0x11) < 0) { mods = 2; n++; }
-                if (GetKeyState(0x12) < 0) { mods = 3; n++; }
+                if (ModDown(0x10)) { mods = 1; n++; }
+                if (ModDown(0x11)) { mods = 2; n++; }
+                if (ModDown(0x12)) { mods = 3; n++; }
                 msg = n > 1 ? "one modifier at most (Alt, Ctrl or Shift): try again" : AssignGameKey(rebindGame, scan, mods, ext);
             }
             else msg = AssignToolKey(rebindKey, scan, ext);
@@ -719,7 +720,7 @@ static partial class TNPlus
         else if (inBeta)
         {
             c.StableText = "\u25C4 BACK TO STABLE " + c.Stable; c.StableUrl = RELEASES_URL + "/latest";
-            c.StableHelp = "A problem with the beta? Click to open the page of " + c.Stable + " and put its TNPlus.exe over this one. Saves and settings stay.";
+            c.StableHelp = "A problem with the beta? Click to open the page of " + c.Stable + " and put its TNPlus.exe over this one. Saves and most settings stay.";
         }
         else { c.StableLight = 1; c.StableText = "\u2713 STABLE: UP TO DATE"; c.StableHelp = "You have the newest stable version, " + current + "."; }
 

@@ -368,12 +368,14 @@ static partial class TNPlus
 
         [Test] static void Keys_KeyName_GameAndCustomUseWindows()
         {
-            // GAME, CUSTOM or nothing picked: the Windows keyboard's names (the CI runner and the local shim: US)
+            // GAME, CUSTOM or nothing picked: the names of this PC's own keyboard. The key right of Tab: Q in the US, A in France
+            string tab = MapVirtualKey('Q', 0) == 0x10 ? "Q" : MapVirtualKey('A', 0) == 0x10 ? "A" : null;
+            if (tab == null) Skip("neither a QWERTY nor an AZERTY keyboard");
             foreach (int l in new[] { -1, 0, 6 })
             {
                 ChosenLayout = l;
                 Eq(-1, DisplayLayout(), "no table for layout " + l);
-                Eq("Q", KeyName(0x10), "US Windows name of 0x10, layout " + l);
+                Eq(tab, KeyName(0x10), "Windows name of 0x10, layout " + l);
                 Eq("F7", KeyName(0x41), "F7, layout " + l);
                 Eq("5", KeyName(0x06), "digit, layout " + l);
             }
@@ -722,7 +724,7 @@ static partial class TNPlus
             Eq("bound (hold): W, forward moved to L", AssignGameKey(bound, 0x11, 0, false), "from Shift: forward does not get Shift");
             Eq(0x26, KeysG("fwd").Sc, "forward on the next spare key"); Eq(0, KeysG("fwd").Mod, "alone");
             KeysCheck("the bound on W");
-            Eq("bound (hold): S, stop moved to W", AssignGameKey(bound, 0x1F, 0, false), "from a plain key: the usual swap");
+            Eq("bound (hold): S, slow walk (stop) moved to W", AssignGameKey(bound, 0x1F, 0, false), "from a plain key: the usual swap");
             Eq("forward: SHIFT+S", AssignGameKey(KeysG("fwd"), 0x1F, 1, false), "Shift is still a modifier for the others");
             Eq(KeysBadMsg, AssignGameKey(KeysG("fwd"), 0x2A, 0, false), "but never another command's key");
             KeysCheck("after the swaps");
@@ -820,7 +822,7 @@ static partial class TNPlus
         [Test] static void Keys_AssignGame_SwapsWithAnotherCommand()
         {
             KeysStart();
-            Eq("forward: S, stop moved to W", AssignGameKey(KeysG("fwd"), 0x1F, 0, false), "plain with plain");
+            Eq("forward: S, slow walk (stop) moved to W", AssignGameKey(KeysG("fwd"), 0x1F, 0, false), "plain with plain");
             Eq("fwd=1F/0 stop=11/0 tprev=25/0", KeysDiff(KeysNow()), "the two swapped");
             KeysStart();
             Eq("aggressive attack: ALT+S, status check moved to ALT+A", AssignGameKey(KeysG("o_attack"), 0x1F, 3, false), "Alt with Alt");
@@ -1620,6 +1622,40 @@ static partial class TNPlus
                 g.PutInt(RUN_FLAG, 0x12345678); RunTick();      // the spare data is used by something else
                 Eq(2, runState, "the flag's place is not free: off"); Eq(0x12345678, g.GetInt(RUN_FLAG), "left as it is");
             }
+        }
+
+        // ---------------------------------------------------------------- the reticle of freelook (ViewCentreY)
+        // the main view's canvas as the game holds it: where it starts in the screen, its size, the length of a row
+        static void ViewCanvas(FakeGame g, int l, uint bits, int row, int w, int h)
+        {
+            uint p = VIEW_CANVAS[l] - 0x5BE6;
+            g.PutUInt(VIEW_CANVAS[l], p); g.PutUInt(SCREEN_BITS[l], 0x400000); g.PutShort(SCREEN_BITS[l] + 12, 640);
+            g.PutUInt(p, bits); g.PutShort(p + 8, (short)w); g.PutShort(p + 10, (short)h); g.PutShort(p + 12, (short)row);
+            g.PutInt(p + 0x34, w << 16); g.PutInt(p + 0x38, h << 16);
+        }
+
+        [Test] static void Keys_FreelookReticle_InTheMiddleOfTheView()
+        {
+            for (int l = 0; l < 2; l++)
+                using (FakeGame g = new FakeGame())
+                {
+                    string who = l == 0 ? "French" : "English"; centreY = centreH = 0;
+                    Eq(144, ViewCentreY(320, 400), who + ": no view yet: 36 % of the screen, as before");
+                    ViewCanvas(g, l, 0x400000 + 42 * 640 + 11, 640, 298, 199);
+                    Eq(141, ViewCentreY(320, 400), who + ": the first cockpit (lines 42 to 240)");
+                    ViewCanvas(g, l, 0x400000 + 42 * 640 + 34, 640, 251, 178);
+                    Eq(131, ViewCentreY(320, 400), who + ": another suit's window");
+                    ViewCanvas(g, l, 0x400000 + 16 * 640, 640, 320, 383);
+                    Eq(207, ViewCentreY(320, 400), who + ": the full view (G)");
+                    ViewCanvas(g, l, 0x300000, 1280, 1280, 574);
+                    Eq(207, ViewCentreY(320, 400), who + ": while an HD picture is drawn the last good reading stays");
+                    ViewCanvas(g, l, 0x400000 + 16 * 640, 640, 320, 383); g.PutShort(VIEW_CANVAS[l] - 0x5BE6 + 10, 300);
+                    Eq(207, ViewCentreY(320, 400), who + ": a canvas half put back is left out");
+                    Eq(72, ViewCentreY(320, 200), who + ": another screen: not the height of the first one");
+                    ViewCanvas(g, l, 0x400000 + 21 * 640 + 11, 640, 298, 99);
+                    Eq(70, ViewCentreY(320, 200), who + ": 320x200");
+                }
+            centreY = centreH = 0;
         }
     }
 }

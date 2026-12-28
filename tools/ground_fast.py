@@ -1279,6 +1279,8 @@ outline:
     mov  dword ptr [esp+28], eax
     popad
     ret
+"""
+CONTOUR = """
 contour:                              ; the same, every register lost
     sub  esp, 28
     mov  $HN, eax
@@ -1440,6 +1442,20 @@ both{b}:
 """ + W_ASK + """
     jnz  w_next
     and  $BITS, {n}
+"""
+# the same without the second look: each half asked once, as the game does
+W_ONCE = """
+    test $BITS, {b}
+    jz   sec{b}
+""" + W_ASK + """
+    jnz  sec{b}
+    xor  $BITS, {b}
+sec{b}:
+    test $BITS, {B}
+    jz   w_next
+""" + W_ASK.replace('{o}', '{O}') + """
+    jnz  w_next
+    xor  $BITS, {B}
 """
 WALK = """
 walk1:
@@ -1623,10 +1639,10 @@ w_cut:
 w_line:
     cmp  $ORD, 0
     je   w_other
-""" + W_ORDER.format(o=0, b=1, O=32, B=2, n=6) + """
+    (first)
     jmp  w_next
 w_other:
-""" + W_ORDER.format(o=32, b=2, O=0, B=1, n=5) + """
+    (other)
 w_next:
     mov  al, byte ptr [esi+0x1c]
     and  al, 0xf8
@@ -1729,20 +1745,26 @@ x_more:
 """ + W_OUT
 
 
-def line_text(c):
+def line_text(c, entry=True, play=1):
+    """entry: with what the game's own walk calls; play: the rows a hole may have (0 = the game's own test)"""
     HV['HT'] = 24
     side = lambda t, step, bias, loop: SIDE.format(t=t, step=step.format(t=t), bias=bias, loop=loop)
-    t = LINE.format(quick=QUICK, up=side('u', UP, 0xffff, LOOK.format(t='u', hit='seen')), down=side('d', DOWN, 0x1ffff, LOOK.format(t='d', hit='hole')),
+    t = (LINE if entry else '') + CONTOUR.format(quick=QUICK, up=side('u', UP, 0xffff, LOOK.format(t='u', hit='seen')), down=side('d', DOWN, '%#x' % (0xffff + (play << 16)), LOOK.format(t='d', hit='hole')),
                     put=side('p', UP, 0xffff, RAISE.format(t='p')))
     for n, o in HV.items(): t = t.replace('$' + n, 'dword ptr [esp+%d]' % o)
     return t
 
 
+def cells_text(order=W_ORDER):
+    """the two walks alone (tools/walks_fast.py puts them in the displays that have no module)"""
+    t = WALK.replace('(first)', order.format(o=0, b=1, O=32, B=2, n=6)).replace('(other)', order.format(o=32, b=2, O=0, B=1, n=5))
+    for n, o in WV.items(): t = re.sub(r'\$%s\b' % n, 'dword ptr [esp+%d]' % o, t)
+    return t.replace('byte ptr dword ptr', 'byte ptr')
+
+
 def walk_text(c):
     """the outline test and the two walks, one source: the first walk calls the test's body"""
-    t = WALK
-    for n, o in WV.items(): t = re.sub(r'\$%s\b' % n, 'dword ptr [esp+%d]' % o, t)
-    return expand(line_text(c) + t.replace('byte ptr dword ptr', 'byte ptr'), dict(EN_WALK, **c))
+    return expand(line_text(c) + cells_text(), dict(EN_WALK, **c))
 
 
 def asm(text, addr): return bytes(ks.asm(text, addr)[0])

@@ -4,7 +4,7 @@
 
 *Made with the help of Claude Code (an AI coding tool), mostly for reverse engineering the game and writing the code. Every change is tested in the real game before release.*
 
-One small external tool. Pick your options in its window, click Launch, and the game starts with them:
+One small external tool. Pick your options in its window, click PLAY, and the game starts with them:
 
 | Option | Key in game | What it does |
 |---|---|---|
@@ -26,10 +26,26 @@ Everything happens in memory while you play, except two files: for HD, terrain d
 
 ## 1.2
 
-**Beta: [1.2.13 beta 1](https://github.com/skw-1337/terra-nova-plus/releases)**, a faster game and a new smoke:
+**Beta: [1.2.13 beta 2](https://github.com/skw-1337/terra-nova-plus/releases)**, a new launcher and more speed for the smaller displays:
+- HD 848x480, HD 640x400 and Sharp 320x400 run faster, with the same picture. Good for older PCs.
+- The frame counter works in every resolution. It is on by default, you can turn it off on the Display page.
+- Improved moon and Earth in the sky.
+- Your squad's brackets stay visible in places with many buildings and trees.
+- Improved rain and snow in HD, in infrared too.
+- With freelook, the crosshair is in the middle of the full view (`G`) too, and shots go there.
+- Improved buildings near the edges of the screen in 16:9.
+- Cleaner drone camera in HD 1280x720.
+- Fixed a freeze in places with a lot of trees, with Object distance on `MAX` or Terrain detail on `SHARPER`.
+- One window with real pictures of what each option does, and a page for the keys with a search and an undo.
+- **START AT**, a cheat that is off by default (turn it on in Settings, next to Noclip): begin at any mission of the campaign, from one of your saves. Yours are never written over.
+- **Saves**: your nine saves with their mission and date, copied before each game. A copy can be put back.
+- A **Light** preset for older PCs, help for a CD copy, and **Report a bug**.
+- `TNPlus.exe --old-window` opens the window of 1.2.
+
+1.2.13 beta 1, a faster game and a new smoke:
 - HD 1280x720 runs faster, with the same view distance, trees and resolution.
 - The launcher shows two lights: is your stable version up to date, and is there a newer beta.
-- **Reactive smoke** (off by default, in FIXES): smoke grenades make a wide, thick cloud that really hides you for about 15 seconds. Shots go through it and open holes that close again.
+- **Reactive smoke** (off by default, on the Display page): smoke grenades make a wide, thick cloud that really hides you for about 15 seconds. Shots go through it and open holes that close again.
 - Fixed a rare freeze during the dropship landing, or when looking down from high up.
 - Smoother ground in HD 1280x720: its textures stay in place as you walk instead of jumping in a circle around you.
 - Far hills no longer change colour and lose their trees all at once when the frame rate drops.
@@ -193,12 +209,12 @@ Stereo fix and demos need the tool to start DOSBox (Launch). With **Attach**, ad
 1. Download the latest zip from the [Releases](../../releases) page and unzip it anywhere.
 2. Run **`TNPlus.exe`**. A window opens:
 
-   ![Terra Nova Plus launcher](docs/launcher_v12.png)
+   ![Terra Nova Plus launcher](docs/launcher_v1213.png)
 
-   Pick a preset or set things one by one, then click **Launch**. Your choices are saved in `TNPlus.ini`.
-3. The window closes and a small console stays minimized in the taskbar. Play! When the game closes, the window comes back.
+   Pick a preset on the Display page or set things one by one, then click **PLAY**. Your choices are saved in `TNPlus.ini`.
+3. The window goes to the taskbar while you play and comes back when the game closes. You can also close it: Terra Nova Plus stays with the game.
 
-The game folder is detected automatically (**GOG** registry and **Steam** libraries). If you have both, **Switch** goes from one to the other. For any other install, start the game yourself and click **Attach**: freelook, noclip, view distance, 320x400, object distance and the hit and physics fixes work. HD, 16:9, field of view, terrain detail, the KEYBOARD tab, CPU speed, scaling, stereo fix and music need the tool to start DOSBox. If your GOG or Steam folder isn't found, set `game_dir` in `TNPlus.ini`. A `game_dir` the launcher can't use stays in the file, and the launcher says which file is missing and where (Steam's Linux edition has no Windows DOSBox: force Proton in the game's Steam properties).
+The game folder is detected automatically (**GOG** registry and **Steam** libraries). If you have both, **Change** goes from one to the other. For any other install, start the game yourself, then click **Join a running game** in Settings: freelook, noclip, view distance, 320x400 and the hit and physics fixes work. HD, 16:9, object distance, field of view, terrain detail, changed game keys, CPU speed, scaling, stereo fix and music need the tool to start DOSBox. If your GOG or Steam folder isn't found, set `game_dir` in `TNPlus.ini`. A `game_dir` the launcher can't use stays in the file, and the launcher says which file is missing and where (Steam's Linux edition has no Windows DOSBox: force Proton in the game's Steam properties).
 
 **GOG:** Galaxy installs its old **1.08** build by default (DOSBox 0.74, the game in a `TN` folder). The tool needs the newer build, the same one Steam has, which GOG offers as a beta: in GOG Galaxy, open the game's settings (the gear next to **Play**) > **Manage installation** > **Configure...** > **Beta channels**, pick **Beta** and let it update. Saves from the old build are in `cloud_saves\TN`: copy the `SAVE*.RES` files into `TNOVA` afterwards.
 
@@ -207,7 +223,7 @@ The game folder is detected automatically (**GOG** registry and **Steam** librar
 - **Freelook** switches off by itself in the options screen (`O`), with `Esc` and when the mission ends; press `F` again when you are back. Switch it off to click the cockpit buttons with the mouse.
 - **Noclip**: land before switching it off — switching it off in mid-air means a free fall.
 - **Widescreen STRETCHED** is anamorphic: the engine draws 320 pixels across, so the cockpit and the menus are stretched a little; the 3D keeps correct proportions. **TRUE** needs HD and the game started from the launcher. The cockpit and HUD are stretched like in STRETCHED (`wide_hud = 0` keeps them at their own proportions in the middle, with black above and below the 3D on the sides), the menus and briefings keep their proportions with black on the sides (`wide_menus = 1` stretches them), and the mouse is captured when you click in the window (DOSBox releases it with its usual key).
-- Keys are **physical key positions**: `F`, `U`, `J` are the same keys on QWERTY and AZERTY. To change one, click its purple key in the launcher and press the new key (`Esc` cancels), or edit `TNPlus.ini`. Freelook is on `F`, so the game's own `F` (Centre view) comes without a key: give it one in the KEYBOARD tab if you use it. Settings made before keep their keys (freelook on `Y`, previous target on `K`).
+- Keys are **physical key positions**: `F`, `U`, `J` are the same keys on QWERTY and AZERTY. To change one, click it on the Controls page and press the new key (`Esc` cancels), or edit `TNPlus.ini`. Freelook is on `F`, so the game's own `F` (Centre view) comes without a key: give it one on the Controls page if you use it. Settings made before keep their keys (freelook on `Y`, previous target on `K`).
 
 ## Settings (`TNPlus.ini`)
 
@@ -215,12 +231,13 @@ The game folder is detected automatically (**GOG** registry and **Steam** librar
 |---|---|---|
 | `display` | `HD` | `ORIGINAL`, `320X400` or `HD` (640x400, 848x480 or 1280x720 with `widescreen`); an unknown value falls back to `HD`, with a warning in the launcher |
 | `freelook`, `noclip` | `1`, `0` | the launcher options |
+| `start_at` | `0` | `1` = START AT on the launcher's first page: any mission of the campaign, and the 1996 demos |
 | `shift_run` | `0` | `1` = Shift + a move key runs, without the Bound's leap (Run on Shift) |
 | `terrain_detail` | `SHARPER` | `GAME`, `SHARP` or `SHARPER` |
 | `terrain_fps` | `60` | SHARPER in HD: frame rate it keeps by drawing the smooth terrain less far, `0` = always 48 cells |
 | `widescreen` | `3` | `0` off, `1` stretched, `2` true 16:9 in 848x480 (HD), `3` true 16:9 in 1280x720 (HD) |
-| `fps_counter` | `1` | 1280x720: small frame counter top right |
-| `speed_fixes` | `1` | HD: the speed fixes in the game's 3D code (the polygon ones in every HD mode, 13 others in 848x480, 17 others and the smooth far slopes in 1280x720), `0` = leave the game's code as it is |
+| `fps_counter` | `1` | small frame counter top right, in every resolution (the full game, not the demos) |
+| `speed_fixes` | `1` | HD: the speed fixes in the game's 3D code (the polygon ones and the near ground's cells in every HD mode, the far hills and 12 others in 640x400 and 848x480, 17 others and the smooth far slopes in 1280x720). In 320x400 without the HD too, once the game's executable has its 24 KB more (terrain detail, a field of view, 16:9, object distance or changed game keys). `0` = leave the game's code as it is |
 | `small_views` | `1` | 1280x720: the cockpit cameras drawn in HD |
 | `tear_free` | `1` | 1280x720: each picture shown whole (no tearing when the ground moves fast), `0` = drawn straight to the screen as before |
 | `steady_ground` | `1` | 1280x720: ground textures in true perspective at every distance, so they no longer jump in a circle around you as you walk (in infrared, only close to you), `0` = the game's way (restart the game after a change) |
@@ -241,7 +258,7 @@ The game folder is detected automatically (**GOG** registry and **Steam** librar
 | `phys_fix` | `1` | `0` = leave the game's physics clock as it is (walks faster above ~30 fps, idle gestures and descrambler text too fast) |
 | `pause_fix` | `1` | `0` = after a No to one of its questions, a paused game runs its clock on as it always did |
 | `thick_smoke` | `0` | `1` = **Reactive smoke**: smoke grenades make a wide, thick cloud instead of a thin column. It is thick for about 15 seconds and gone after about 25, and hides whoever is behind or inside it. Shots go through and open holes in it, explosions blow it away, and it closes again after a moment |
-| `sky_pictures` | `1` | `0` = the Earth and the moon in the sky as before (HD drew them small and narrow); `1` = at the size and shape they have in the game's own 320x400 display. 1280x720 is left as it was |
+| `sky_pictures` | `1` | `1` = the Earth and the moon stay in place in the sky, with the land and the stars, when you turn, look up or down and zoom, at the size and shape of the game's own 320x400 display, in every display; `0` = as the game has them: they slide against the land, and HD draws them small and narrow |
 | `field_of_view` | `GAME` | `GAME`, `90`, `100` or `110`: horizontal field of view in degrees (GAME = 84.5, or 100.9 in 16:9) |
 | `object_distance` | `MAX` | `GAME`, `FAR` or `MAX`: how far scenery, units and buildings are drawn |
 | `cpu_cycles` | `1800000` | DOSBox CPU cycles set at launch, `0` = keep the edition's own setting |
@@ -284,7 +301,7 @@ The full source is in `src/`: you can read it and build the exe yourself with `b
 
 ## Anti-cheat note
 
-The tool only opens DOSBox processes and never touches any other program. Still, it edits another process's memory, which is what game trainers do, and some anti-cheat systems (especially kernel-level ones) watch the whole PC. **Quit Terra Nova Plus (`QUIT` in its window, or close its console) before playing online games protected by an anti-cheat.**
+The tool only opens DOSBox processes and never touches any other program. Still, it edits another process's memory, which is what game trainers do, and some anti-cheat systems (especially kernel-level ones) watch the whole PC. **Quit Terra Nova Plus (close the game and its window) before playing online games protected by an anti-cheat.**
 
 ## Build from source
 
@@ -298,7 +315,7 @@ build.bat
 or manually:
 
 ```bat
-%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /optimize /win32manifest:app.manifest /win32icon:icon.ico /r:System.Windows.Forms.dll /r:System.Drawing.dll /out:TNPlus.exe TNPlus.cs TNPlusGui.cs TNPlusKeys.cs TNPlusMapper.cs TNPlusTurret.cs TNPlusDescrambler.cs TNPlusAshford.cs TNPlusColumn.cs TNPlusNative.cs TNPlusSkyPictures.cs TNPlusMenu.cs TNPlusIr.cs TNPlusIrInPlace.cs TNPlusAffine.cs TNPlusSpanInPlace.cs TNPlusSpanFix.cs TNPlusView.cs TNPlusFiller.cs TNPlusGround.cs TNPlusStrips.cs TNPlusSpeedWide.cs TNPlusNoDraw.cs TNPlusSmoke.cs TNPlusBlend.cs HdPayload.cs HdPayloadFr.cs HdPayloadEn.cs HdPayloadFrWide.cs HdPayloadEnWide.cs HdPayloadFr720.cs HdPayloadEn720.cs AweBank.cs
+%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /optimize /win32manifest:app.manifest /win32icon:icon.ico /r:System.Windows.Forms.dll /r:System.Drawing.dll /out:TNPlus.exe TNPlus.cs TNPlusGui.cs TNPlusKeys.cs TNPlusMapper.cs TNPlusTurret.cs TNPlusDescrambler.cs TNPlusAshford.cs TNPlusColumn.cs TNPlusProps.cs TNPlusNative.cs TNPlusSkyPictures.cs TNPlusBrackets.cs TNPlusRain.cs TNPlusMenu.cs TNPlusIr.cs TNPlusIrInPlace.cs TNPlusAffine.cs TNPlusSpanInPlace.cs TNPlusSpanFix.cs TNPlusView.cs TNPlusFiller.cs TNPlusGround.cs TNPlusStrips.cs TNPlusSpeedWide.cs TNPlusNoDraw.cs TNPlusSmoke.cs TNPlusBlend.cs HdPayload.cs HdPayloadFr.cs HdPayloadEn.cs HdPayloadFrWide.cs HdPayloadEnWide.cs HdPayloadFr720.cs HdPayloadEn720.cs AweBank.cs Launcher13.cs Launcher13Draw.cs Launcher13Pages.cs Launcher13StartAt.cs Launcher13Keys.cs Launcher13Tools.cs Launcher13Copies.cs Launcher13Report.cs Launcher13Check.cs /resource:pics\l13_play.jpg,l13_play.jpg /resource:pics\l13_res_a.jpg,l13_res_a.jpg /resource:pics\l13_res_b.jpg,l13_res_b.jpg /resource:pics\l13_fov_a.jpg,l13_fov_a.jpg /resource:pics\l13_fov_b.jpg,l13_fov_b.jpg /resource:pics\l13_ter_a.jpg,l13_ter_a.jpg /resource:pics\l13_ter_b.jpg,l13_ter_b.jpg /resource:pics\l13_obj_a.jpg,l13_obj_a.jpg /resource:pics\l13_obj_b.jpg,l13_obj_b.jpg /resource:pics\l13_smk_a.jpg,l13_smk_a.jpg /resource:pics\l13_smk_b.jpg,l13_smk_b.jpg /resource:pics\l13_uplink1.jpg,l13_uplink1.jpg /resource:pics\l13_uplink2.jpg,l13_uplink2.jpg /resource:pics\l13_uplink3.jpg,l13_uplink3.jpg /resource:pics\l13_uplink4.jpg,l13_uplink4.jpg TNPlusWalks.cs TNPlusLow.cs TNPlusCounter.cs
 ```
 
 ### Tests
@@ -324,7 +341,7 @@ It builds `tests\TNPlusTests.exe` from the same sources as `TNPlus.exe` (the one
 | Widescreen | DOSBox is started with `aspect = stretch`. Every camera's vertical scale ×4/3 and the 3D library's pixel ratio ×3/4 (hooks in the camera setup and the renderer): correct proportions in every view, small cockpit cameras included. The main view gets 33 % more width through its effective zoom, so the terrain culling follows the screen edges (the old way, a global pixel ratio, left the polygon terrain short of the edges; it is kept as a fallback). |
 | 1280x720 | the driver's 640x400 entry is switched to DOSBox's VESA 1280x960 mode, cut to 600 lines, which DOSBox shows stretched to 1280x720. The 3D is drawn at 3 times the game's columns (1280 with the sides) and 1.5 times its rows; its buffers and the engine's per-column tables are allocated in the game's heap at the first frame. The cockpit cameras get the same, in slots of their own. |
 | Boxes in a mission (HD) | while "Abort Mission?", "Exit Terra Nova?" or "Paused" is up, the game's main loop skips its frame routine. TN+ copied the game's screen into the HD picture from that routine only, so the box was drawn but never copied. Each turn of the loop ends with a wait of up to 50 ms: it is replaced by one that also copies the screen, about 60 times a second. After a box is answered while the game is paused, the loop skips that wait too, so the copy is also done at the end of the turn. Between two copies the game sleeps instead of going round in circles, which kept a processor core busy. The game writes both hooks itself, at its first HD picture. |
-| Speed fixes (17 in 1280x720, 13 in 848x480) | DOSBox runs some instructions through its slow interpreter (SETcc, REPE CMPSB, an opcode the game rewrites at every line), and some loops cost several translated blocks per pixel. The game rewrites those spots itself at its first 3D frame, each group checked first. In 1280x720 TN+ also writes its own walk over the far hills over the game's (`tools/hills_fast.py`), bytes checked first. Same pixels. |
+| Speed fixes (17 in 1280x720, 12 in the other displays) | DOSBox runs some instructions through its slow interpreter (SETcc, REPE CMPSB, an opcode the game rewrites at every line), and some loops cost several translated blocks per pixel. The game rewrites those spots itself at its first 3D frame, each group checked first. In every display TN+ also writes its own walk over the far hills over the game's (`tools/hills_fast.py`), bytes checked first. Same pixels. |
 | Far terrain shading (1280x720) | beyond the polygon ring the ground is drawn in columns, shaded across but flat down each column, so the shade jumped at each ring edge. It is now interpolated down each column too. |
 | Steady ground (1280x720) | the game draws the ground's polygons in true perspective only up to 4 cells away; farther, a faster routine bends their textures, so the ground jumped along a circle around the player as he walked. TN+ draws them with a routine of its own: one set of planes for each triangle, exact every 32 pixels (16 close by), at every distance. In infrared the game's own rule stays. A second repair keeps the line of the ground already drawn up to date, so what a near hill hides is no longer drawn behind it. The two walks over the ground's cells are replaced as well: same cells, same order, without the work nobody uses (`tools/ground_fast.py`). |
 | No tearing (1280x720) | each picture is composed off screen in video memory, then shown by moving the start of the screen to it, the way the game flips its own 320x400 pages. |
